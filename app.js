@@ -19,7 +19,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const plus = (n) => (n > 0 ? "+" + n : n === 0 ? "level" : "−" + -n);
 const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1);
-const LIES = { tee: "Tee", fairway: "Fairway", rough: "Rough", sand: "Bunker", trees: "Trees" };
+const LIES = { tee: "Tee", fairway: "Fairway", rough: "Rough", sand: "Bunker", deep: "Thick rough", trees: "Trees" };
 const view = $("#view"), sheet = $("#sheet");
 let tab = "play", toastTimer;
 function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 3500); }
@@ -51,6 +51,10 @@ const play = { map: null, ball: null, plan: false, target: null, advice: null, p
 const course = () => db.courses[db.round?.courseId];
 const hole = () => course().holes[db.round.at];
 const card = () => db.round.holes[db.round.at];
+// Competition mode. Rule 4.3a bans a device recommending a club or line from where the ball is
+// during a round. It allows distances, forecasts, recording shots, and advice made beforehand.
+// So nothing in this mode may call C.caddy() once the round has started.
+const comp = () => !!db.round?.comp;
 // Start from the tee you actually play: move along the hole if the card yardage differs from the map
 function teeSpot(h) {
   const len = C.lineLength(h.line), extra = len - (h.yards || len), [a, b] = h.line;
@@ -63,20 +67,41 @@ function drawPlay() {
   if (!db.round) return drawStart();
   const h = hole(), done = db.round.holes.filter((x) => x.score), total = done.reduce((s, x) => s + x.score - x.par, 0), k = card();
   view.innerHTML = `<div class="play"><div class="top">
-    <div class="row"><button class="step" data-act="step" data-by="-1" aria-label="Previous hole">‹</button><div><h1>Hole ${h.n}</h1><small>Par ${k.par}${h.yards ? `, ${h.yards} yds` : ""}${h.si ? `, SI ${h.si}` : ""}</small></div><button class="step" data-act="step" data-by="1" aria-label="Next hole">›</button></div>
+    <div class="row"><button class="step" data-act="step" data-by="-1" aria-label="Previous hole">‹</button><div><h1>Hole ${h.n}</h1><small>${comp() ? "Competition mode. " : ""}Par ${k.par}${h.yards ? `, ${h.yards} yds` : ""}${h.si ? `, SI ${h.si}` : ""}</small></div><button class="step" data-act="step" data-by="1" aria-label="Next hole">›</button></div>
     ${h.line ? `<div class="yards"><div><span>Front</span><b class="num" id="yf"></b></div><div><b class="num" id="ym"></b><span id="src"></span></div><div><span>Back</span><b class="num" id="yb"></b></div></div>` : ""}</div>
     ${h.line ? `<div class="map"><svg aria-label="Map of hole ${h.n}"></svg><div class="over"><button data-act="sat" aria-pressed="${db.set.sat}">Photo</button><button data-act="recentre">Reset</button><button data-act="plan" id="plan"></button></div><div class="note">${db.set.sat ? "Photo: Esri, Maxar, Earthstar Geographics. " : ""}Map © OpenStreetMap</div></div>
-    <div class="card" id="caddy"></div>` : `<div class="page" style="flex:1"><h2>This hole isn't on the map yet</h2><p>Place the tee and green on the aerial photo, and you'll get yardages and club advice.</p><button class="go" data-act="setup" data-n="${db.round.at}" data-id="${esc(db.round.courseId)}">Place tee and green</button></div>`}
+    <div id="last"></div><div class="card" id="caddy"></div>` : `<div class="page" style="flex:1"><h2>This hole isn't on the map yet</h2><p>Place the tee and green on the aerial photo, and you'll get yardages and club advice.</p><button class="go" data-act="setup" data-n="${db.round.at}" data-id="${esc(db.round.courseId)}">Place tee and green</button></div>`}
+    ${h.line && !comp() ? `<div class="cond"><button data-act="wind" id="windb"></button><select id="pinat" aria-label="Pin position">${["front", "middle", "back"].map((v) => `<option value="${v}">Pin ${v}</option>`).join("")}</select><select id="style" aria-label="How to play it">${[["safe", "Play safe"], ["normal", "Balanced"], ["attack", "Attack"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>` : ""}
     <div class="act">${h.line ? `<select id="lie" aria-label="Lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><select id="club" aria-label="Club">${db.bag.map((b) => `<option>${esc(b.name)}</option>`).join("")}</select>
       <button class="go" data-act="log" id="log"></button>` : "<span></span>"}<button data-act="finish">${k.score ? `Scored ${k.score}, edit` : "Finish hole"}</button>
       <button data-act="endround" style="grid-column:1/-1;border:0;min-height:36px;color:var(--soft);font-weight:500">${done.length ? `${plus(total)} after ${done.length} hole${done.length > 1 ? "s" : ""}. ` : ""}End round</button></div></div>`;
   if (!h.line) return;
   Object.assign(play, { ball: null, target: null, advice: null, pick: null, plan: false, lieSet: false, clubSet: null, fitAt: null });
-  play.map = new HoleMap($(".map svg"), { onTarget: (p) => { play.target = p; play.pick = null; showMarks(); }, onBall: (p) => { play.ball = p; play.lieSet = false; refresh(true); } });
+  play.map = new HoleMap($(".map svg"), { onTarget: (p) => { play.target = p; play.aimed = true; play.pick = null; showMarks(); }, onBall: (p) => { play.ball = p; play.lieSet = false; refresh(true); } });
   play.map.sat = db.set.sat; play.map.show(course(), h);
   $("#lie").onchange = (e) => { play.lie = e.target.value; play.lieSet = true; refresh(true); };
   $("#club").onchange = (e) => { play.clubSet = e.target.value; const o = play.advice && [play.advice.best, ...play.advice.others].find((x) => x.club === play.clubSet); if (o) choose(o); };
+  play.pinAt = "middle"; if (!comp()) { $("#pinat").value = "middle"; $("#style").value = db.set.style || "normal"; } windLabel(); drawLast();
+  play.learned = C.learn(db.bag, C.results(db.rounds)); // finished rounds only, so advice doesn't wander mid-round
+  if (!comp()) {
+    $("#pinat").onchange = (e) => { play.pinAt = e.target.value; refresh(true); };
+    $("#style").onchange = (e) => { db.set.style = e.target.value; save("set"); refresh(true); };
+  }
   startGps(); keepAwake(); locate(true);
+}
+const DIRS = ["North", "North east", "East", "South east", "South", "South west", "West", "North west"];
+function setWind(w) { db.round.wind = w; save("round"); windLabel(); play.stale = true; }
+async function fetchWind() {
+  const { lat, lon } = course().origin, r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=mph`, { signal: AbortSignal.timeout(10000) }).then((x) => (x.ok ? x.json() : Promise.reject())).catch(() => { throw new Error("Couldn't get the forecast. Set it by hand instead."); });
+  setWind({ mph: Math.round(r.current.wind_speed_10m), from: Math.round(r.current.wind_direction_10m) });
+}
+function windLabel() { const b = $("#windb"), w = db.round?.wind; if (b) b.textContent = w?.mph ? `${w.mph} mph ${DIRS[Math.round(w.from / 45) % 8].replace(/(\w)\w+ ?(\w)?\w*/, (m, x, y) => (x + (y || "")).toUpperCase())}` : "No wind"; }
+const STRIKES = ["Good", "Fat", "Thin", "Shank"];
+// The strip for tagging the shot you've just hit
+function drawLast() {
+  const el = $("#last"), k = card(), s = k.shots.at(-1); if (!el) return;
+  if (!s) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="last"><b>${k.end ? "Ball marked" : `Shot ${k.shots.length}, ${esc(s.club)}`}</b><div class="opts">${STRIKES.map((x) => `<button data-act="strike" data-v="${x}" aria-pressed="${s.strike === x}">${x}</button>`).join("")}<button data-act="pen" aria-pressed="${!!s.pen}">+1 penalty</button><button data-act="undo">Undo</button></div></div>`;
 }
 function locate(force) {
   const h = hole(), here = gps.pos && C.toXY(gps.pos.lat, gps.pos.lon, course().origin), far = here ? C.beside(h.line, here).gap : Infinity;
@@ -102,15 +127,17 @@ function refresh(think) {
   const h = hole(), y = C.yardages(play.ball, h), round = (n) => Math.max(0, Math.round(n));
   $("#yf").textContent = round(y.front); $("#ym").textContent = round(y.middle); $("#yb").textContent = round(y.back); status();
   if (!play.lieSet) { const l = C.lieAt(course(), h, play.ball); play.lie = !card().shots.length && C.dist(play.ball, teeSpot(h)) < 30 ? "tee" : LIES[l] ? l : l === "green" ? "fairway" : "rough"; }
-  $("#lie").value = play.lie; $("#log").textContent = `Log shot ${card().shots.length + 1} from here`;
+  $("#lie").value = play.lie; play.onGreen = C.lieAt(course(), h, play.ball) === "green"; $("#log").textContent = play.onGreen ? "Mark ball on green" : `Log shot ${card().shots.length + 1} from here`;
   play.map.setMarks({ canMoveBall: !play.live });
   if (!think) return showMarks();
   if (!play.fitAt || C.dist(play.fitAt, play.ball) > 30) { play.fitAt = play.ball; play.map.marks.ball = play.ball; play.map.fit(); } // zoom in as you get closer
-  play.target = null; play.advice = null; play.pick = null; showMarks();
+  play.target = null; play.aimed = false; play.advice = null; play.pick = null; showMarks();
+  if (comp()) return drawFacts();
   $("#caddy").innerHTML = `<h2>Working it out…</h2>`; clearTimeout(play.timer);
   play.timer = setTimeout(() => {
-    if (C.lieAt(course(), h, play.ball) === "green") { $("#caddy").innerHTML = "<h2>On the green</h2><p>Finish the hole when you've putted out.</p>"; return; }
-    play.advice = C.caddy({ course: course(), hole: h, from: play.ball, lie: play.lie, bag: db.bag, hcp: db.set.hcp, winter: db.set.winter });
+    if (play.onGreen) { $("#caddy").innerHTML = "<h2>On the green</h2><p>Mark your ball so the app learns from your approach, then finish the hole when you've putted out.</p>"; return; }
+    play.advice = C.caddy({ course: course(), hole: h, from: play.ball, lie: play.lie, bag: play.learned.clubs, duffs: play.learned.duffs, hcp: db.set.hcp, winter: db.round.winter ?? db.set.winter, wind: db.round.wind, pinAt: play.pinAt, style: db.set.style || "normal" });
+    play.hazards = C.hazardsAhead(course(), h, play.ball).slice(0, 4);
     if (play.advice) { play.clubSet = null; choose(play.advice.best); }
   }, 40);
 }
@@ -123,9 +150,25 @@ function riskText(o) {
   const bad = [["OB", o.ob], ["water", o.water], ["trees", o.trees]].filter((x) => x[1] >= 0.03).map(([n, v]) => `${pct(v)} ${n}`);
   return `${o.atPin ? "Hits the green" : "Finds the short grass"} ${pct(o.good)}${bad.length ? `. Risk: ${bad.join(", ")}` : ". Little trouble"}.${o.atPin ? "" : ` Leaves about ${Math.round(o.left)}.`}`;
 }
+const hazardLine = () => (play.hazards?.length ? `<p class="haz">${play.hazards.map((z) => `<span>${z.kind}${z.side === "middle" ? "" : " " + z.side} <b>${Math.round(z.reach)}</b> to <b>${Math.round(z.carry)}</b></span>`).join("")}</p>` : "");
+// Competition mode: distances only, plus the plan written before the round. The plan is the same
+// wherever the ball is, so it never becomes advice based on the ball's position.
+function drawFacts() {
+  play.hazards = C.hazardsAhead(course(), hole(), play.ball).slice(0, 4); const p = card().plan;
+  $("#caddy").innerHTML = `${p ? `<h2>Your plan: ${esc(p.club)} off the tee</h2><p>Aim ${esc(p.aim)}. Made before the round.</p>` : "<h2>Distances only</h2>"}${hazardLine() || "<p>No mapped hazards ahead.</p>"}<p class="soft">Tap the map to measure to any point.</p>`;
+}
+// One plain reason, comparing with the longest other club when it's riskier
+function why(o, best, others) {
+  if (o !== best) return "";
+  const t = [], big = others.filter((x) => x.left < best.left - 8 && x.trouble > best.trouble + 0.04).sort((a, b) => a.left - b.left)[0];
+  if (big && !best.atPin) t.push(` ${esc(big.club)} gets you ${Math.round(best.left - big.left)} closer, but trouble goes from ${pct(best.trouble)} to ${pct(big.trouble)}.`);
+  const w = C.windOn(db.round.wind, play.ball, C.pin(hole())), a = Math.round(Math.abs(w.along)), s = Math.round(Math.abs(w.across));
+  if (a >= 4 || s >= 4) t.push(` Wind: ${[a >= 4 && `${a} mph ${w.along < 0 ? "into you" : "behind you"}`, s >= 4 && `${s} mph across to the ${w.across > 0 ? "right" : "left"}`].filter(Boolean).join(", ")}.`);
+  return t.join("");
+}
 function choose(o) {
-  play.pick = o; play.target = o.aim; const { best, others } = play.advice, list = [best, ...others];
-  $("#caddy").innerHTML = `<h2>${esc(o.club)}, aim ${aimText(o)}</h2><p>${riskText(o)}</p><div class="opts">${list.map((x, i) => `<button data-act="option" data-i="${i}" aria-pressed="${x === o}">${esc(x.club)}<small>${x === best ? "Best pick" : x.cost - best.cost < 0.05 ? (x.trouble > best.trouble + 0.01 ? "Same, more risk" : "About the same") : `${signed(x.cost - best.cost)} shots`}</small></button>`).join("")}</div>`;
+  play.pick = o; play.target = o.aim; play.aimed = true; const { best, others } = play.advice, list = [best, ...others];
+  $("#caddy").innerHTML = `<h2>${esc(o.club)}, aim ${aimText(o)}</h2><p>${riskText(o)}${why(o, best, others)}</p>${hazardLine()}<div class="opts">${list.map((x, i) => `<button data-act="option" data-i="${i}" aria-pressed="${x === o}">${esc(x.club)}<small>${x === best ? "Best pick" : x.cost - best.cost < 0.05 ? (x.trouble > best.trouble + 0.01 ? "Same, more risk" : "About the same") : `${signed(x.cost - best.cost)} shots`}</small></button>`).join("")}</div>`;
   const club = o.club.replace(" pitch", ""), sel = $("#club"); if (db.bag.some((b) => b.name === club)) sel.value = club; else if (o.club === "Punch out") sel.value = db.bag.find((b) => b.name === "7-iron")?.name || sel.value;
   showMarks();
 }
@@ -140,14 +183,26 @@ Object.assign(actions, {
   plan: () => { play.plan = !play.plan; if (play.plan) toast("Drag the blue dot to plan from anywhere."); locate(!play.plan); if (play.plan) refresh(true); },
   step: (d) => { const n = db.round.holes.length, r = db.round; for (let i = 0; i < n; i++) { r.at = (r.at + +d.by + n) % n; if (r.holes[r.at].on) break; } save("round"); drawPlay(); },
   log: () => {
-    const h = hole(), k = card(), first = !k.shots.length && play.lie === "tee";
-    const d = first && h.yards ? h.yards : C.dist(play.ball, C.pin(h));
-    k.shots.push({ d: Math.round(d), lie: play.lie, club: $("#club").value, pen: 0, pos: C.toLatLon(play.ball, course().origin) }); save("round");
-    navigator.vibrate?.(30); toast(`Shot ${k.shots.length} logged: ${$("#club").value} from ${Math.round(d)}`); play.lieSet = false;
-    // When planning, jump to where that shot usually ends up
-    if (!play.live && play.pick) { play.plan = true; play.ball = play.pick.middle; }
-    refresh(!play.live);
+    const h = hole(), k = card(), o = course().origin, here = C.toLatLon(play.ball, o), sim = !play.live;
+    if (play.onGreen) { if (!sim) { k.end = here; save("round"); } navigator.vibrate?.(30); toast(sim ? "Now finish the hole." : "Marked. Finish the hole when you've putted out."); drawLast(); return; }
+    const first = !k.shots.length && play.lie === "tee", d = first && h.yards ? h.yards : C.dist(play.ball, C.pin(h)), club = $("#club").value, mine = play.learned.clubs.find((b) => b.name === club), best = play.advice?.best;
+    // sim marks shots logged from a planned spot rather than real GPS, so the app never learns from them
+    k.shots.push({ d: Math.round(d), lie: play.lie, club, pen: 0, strike: null, sim, full: C.dist(play.ball, C.pin(h)) > mine.carry * 0.93, wind: db.round.wind, advised: best?.club ?? null, expected: best ? +best.cost.toFixed(2) : null, pos: here, aim: play.aimed && play.target ? C.toLatLon(play.target, o) : null }); save("round");
+    navigator.vibrate?.(30); play.lieSet = false;
+    if (sim && (play.pick || play.target)) { play.plan = true; play.ball = play.pick?.middle || play.target; } // when planning, jump to where that shot usually ends up
+    drawLast(); refresh(sim);
   },
+  strike: (d) => { const s = card().shots.at(-1); s.strike = s.strike === d.v ? null : d.v; save("round"); drawLast(); },
+  pen: () => { const s = card().shots.at(-1); s.pen = s.pen ? 0 : 1; save("round"); drawLast(); },
+  undo: () => { const k = card(); if (k.end) delete k.end; else { const s = k.shots.pop(); if (s.sim && !play.live) play.ball = C.toXY(s.pos.lat, s.pos.lon, course().origin); } save("round"); drawLast(); refresh(true); },
+  wind: () => {
+    const w = db.round.wind || { mph: 0, from: 270 }; if (comp()) return;
+    openSheet(`<div class="row"><h1>Wind</h1><button class="fix" data-act="close">Close</button></div><p><button class="go" data-act="getwind" style="width:100%">Get it from the forecast</button></p><p class="soft">Forecast wind is measured in the open. Trees often shelter you, so turn it down if it feels calmer.</p>
+      <label class="count" style="grid-template-columns:1fr 110px"><b>Speed, mph</b><input type="number" inputmode="numeric" id="wmph" min="0" max="60" value="${w.mph}"></label><h3>Blowing from</h3><div class="chips">${DIRS.map((n, i) => `<button data-act="wfrom" data-v="${i * 45}" aria-pressed="${Math.round(w.from / 45) % 8 === i}">${n}</button>`).join("")}</div><p class="soft">Weather data by Open-Meteo.com</p>`);
+    $("#wmph").onchange = (e) => setWind({ mph: Math.max(0, Math.min(60, +e.target.value || 0)), from: (db.round.wind || w).from });
+  },
+  wfrom: (d) => { setWind({ mph: Math.max(0, +$("#wmph").value || 0), from: +d.v }); actions.wind(); },
+  getwind: (d, b) => busy(b, "Checking…", async () => { await fetchWind(); actions.wind(); }),
   finish: () => editHole(db.round, db.round.at, () => { save("round"); if (db.round.holes.filter((x) => x.on).every((x) => x.score)) { drawPlay(); toast("That's every hole. End the round to save it."); } else actions.step({ by: 1 }); }),
   endround: () => {
     const n = db.round.holes.filter((x) => x.score).length;
@@ -161,15 +216,27 @@ function drawStart() {
   const list = Object.values(db.courses);
   view.innerHTML = `<div class="page"><h1>New round</h1>${list.length ? `<p><label>Course<br><select id="cs" style="width:100%">${list.map((c) => `<option value="${esc(c.id)}" ${c.id === db.set.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label></p>
     <p>Holes</p><div class="row"><button data-act="start" data-from="0" data-to="18" class="go">All 18</button><button data-act="start" data-from="0" data-to="9">1 to 9</button><button data-act="start" data-from="9" data-to="18">10 to 18</button></div>
-    <h2>Conditions</h2><label class="row"><span>Winter golf<br><small>Clubs go 5% shorter and the ball barely rolls</small></span><input class="fix" type="checkbox" id="win" ${db.set.winter ? "checked" : ""}></label>`
+    <h2>Conditions</h2><label class="row"><span>Winter golf<br><small>Clubs go 5% shorter and the ball barely rolls</small></span><input class="fix" type="checkbox" id="win" ${db.set.winter ? "checked" : ""}></label>
+    <label class="row" style="margin-top:14px"><span>Competition or handicap card<br><small>Turns off live club advice, which the Rules don't allow. You get distances, shot logging and a plan made now, before you start.</small></span><input class="fix" type="checkbox" id="comp"></label>`
     : `<p>Download a course first. It then works with no signal.</p><p><button class="go" data-act="poulton" style="width:100%">Get Poulton Park</button></p><p><button data-act="demo" style="width:100%">Try the made-up demo course</button></p>`}</div>`;
   $("#win")?.addEventListener("change", (e) => { db.set.winter = e.target.checked; save("set"); });
 }
-actions.start = (d) => {
-  const c = db.courses[$("#cs").value]; db.set.courseId = c.id;
-  db.round = { id: Date.now(), date: new Date().toLocaleDateString("en-CA"), courseId: c.id, course: c.name, hcp: db.set.hcp, at: +d.from, holes: c.holes.map((h, i) => ({ n: h.n, par: h.par, on: i >= +d.from && i < +d.to, score: null, putts: null, firstPutt: null, shots: [], cause: null, again: null })) };
-  save("round", "set"); render();
-};
+actions.start = (d, b) => busy(b, "Starting…", async () => {
+  const c = db.courses[$("#cs").value], isComp = $("#comp").checked, plans = isComp ? await makePlan(c, +d.from, +d.to, b) : []; db.set.courseId = c.id;
+  db.round = { id: Date.now(), date: new Date().toLocaleDateString("en-CA"), courseId: c.id, course: c.name, hcp: db.set.hcp, winter: db.set.winter, comp: isComp, wind: null, at: +d.from, holes: c.holes.map((h, i) => ({ n: h.n, par: h.par, on: i >= +d.from && i < +d.to, score: null, putts: null, firstPutt: null, shots: [], cause: null, again: null, plan: plans[i] || null })) };
+  save("round", "set"); render(); if (!isComp) fetchWind().then(() => { if (tab === "play" && play.map && !sheet.open) refresh(true); }).catch(() => {});
+});
+// Works out a tee shot for every hole before the round starts. No wind, because it isn't known yet.
+async function makePlan(c, from, to, b) {
+  const L = C.learn(db.bag, C.results(db.rounds)), out = [];
+  for (let i = from; i < to; i++) {
+    b.textContent = `Planning hole ${i + 1}…`; await new Promise((ok) => setTimeout(ok, 10));
+    const h = c.holes[i]; if (!h.line) continue;
+    const r = C.caddy({ course: c, hole: h, from: teeSpot(h), lie: "tee", bag: L.clubs, duffs: L.duffs, hcp: db.set.hcp, winter: db.set.winter, style: db.set.style || "normal" });
+    if (r) out[i] = { club: r.best.club, aim: aimText(r.best) };
+  }
+  return out;
+}
 
 // ======================== HOLE SHEET (score, putts, what went wrong) ========================
 function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
@@ -187,8 +254,8 @@ function drawEdit() {
   openSheet(`<div class="row"><h1>Hole ${h.n}, par ${h.par}</h1><button class="fix" data-act="close">Close</button></div>${count("Score", "score")}${count("Putts", "putts")}
     ${h.putts ? `<label class="count" style="grid-template-columns:1fr 170px"><b>First putt, feet</b><input type="number" inputmode="numeric" id="fp" min="0" max="200" value="${h.firstPutt ?? ""}"></label>` : ""}
     ${over >= 2 ? `<h3 style="margin-top:14px">What cost you?</h3><div class="chips">${C.CAUSES.map((c) => `<button data-act="cause" data-c="${c}" aria-pressed="${h.cause === c}">${c}</button>`).join("")}</div><h3>Would you pick the same club and target again?</h3><div class="chips"><button data-act="again" data-v="yes" aria-pressed="${h.again === "yes"}">Yes, bad swing</button><button data-act="again" data-v="no" aria-pressed="${h.again === "no"}">No, bad choice</button></div>` : ""}
-    <h3 style="margin-top:16px">Shots before the green</h3>${h.shots.length ? "" : `<p class="soft">Add them here, or copy them from Shot Scope, to get strokes gained. Leave it empty if you just want the score.</p>`}
-    ${h.shots.map((s, i) => `<div class="shot"><input type="number" inputmode="numeric" data-s="${i}" data-f="d" value="${s.d}" aria-label="Shot ${i + 1} yards to the pin"><select data-s="${i}" data-f="lie" aria-label="Shot ${i + 1} lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}" ${s.lie === v ? "selected" : ""}>${t}</option>`).join("")}</select><select data-s="${i}" data-f="pen" aria-label="Shot ${i + 1} penalty"><option value="0">No penalty</option><option value="1" ${s.pen ? "selected" : ""}>+1 penalty</option></select><button data-act="delshot" data-i="${i}" aria-label="Remove shot ${i + 1}">✕</button></div>`).join("")}
+    <h3 style="margin-top:16px">Shots before the green</h3>${h.shots.length ? "" : `<p class="soft">Add them here, or copy them from Shot Scope, to get strokes gained. Leave it empty if you just want the score.</p>`}${h.shots.length ? `<p class="soft">Yards to the pin, lie, club, and +1 for a penalty.</p>` : ""}
+    ${h.shots.map((s, i) => `<div class="shot"><input type="number" inputmode="numeric" data-s="${i}" data-f="d" value="${s.d}" aria-label="Shot ${i + 1} yards to the pin"><select data-s="${i}" data-f="lie" aria-label="Shot ${i + 1} lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}" ${s.lie === v ? "selected" : ""}>${t}</option>`).join("")}</select><select data-s="${i}" data-f="club" aria-label="Shot ${i + 1} club"><option value="">Club</option>${db.bag.map((b) => `<option ${s.club === b.name ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select><button data-act="shotpen" data-i="${i}" aria-pressed="${!!s.pen}" aria-label="Shot ${i + 1} penalty">+1</button><button data-act="delshot" data-i="${i}" aria-label="Remove shot ${i + 1}">✕</button></div>`).join("")}
     <button data-act="addshot" style="margin-top:6px">Add a shot</button>
     ${gap ? `<p class="bad" style="color:var(--red)">${logged(h)} shots and ${h.putts} putts make ${logged(h) + h.putts}, not ${h.score}. Fix it and this hole counts for strokes gained.</p>` : ""}
     <p style="margin-top:18px"><button class="go" data-act="savehole" style="width:100%">Save ${h.score}</button></p>`);
@@ -197,12 +264,13 @@ function drawEdit() {
 sheet.addEventListener("change", (e) => {
   const t = e.target; if (!ed) return;
   if (t.id === "fp") ed.h.firstPutt = +t.value || null;
-  else if (t.dataset.s != null) { ed.h.shots[t.dataset.s][t.dataset.f] = t.dataset.f === "lie" ? t.value : +t.value || 0; autoScore(); if (t.dataset.f !== "d") drawEdit(); }
+  else if (t.dataset.s != null) { ed.h.shots[t.dataset.s][t.dataset.f] = t.dataset.f === "d" ? +t.value || 0 : t.value; autoScore(); if (t.dataset.f !== "d") drawEdit(); }
 });
 Object.assign(actions, {
   bump: (d) => { ed.h[d.k] = Math.max(d.k === "score" ? 1 : 0, Math.min(20, ed.h[d.k] + +d.by)); if (d.k === "score") ed.fixed = true; else autoScore(); drawEdit(); },
   cause: (d) => { ed.h.cause = ed.h.cause === d.c ? null : d.c; drawEdit(); }, again: (d) => { ed.h.again = ed.h.again === d.v ? null : d.v; drawEdit(); },
   addshot: () => { const s = ed.h.shots; s.push({ d: s.length ? 100 : ed.round.courseId in db.courses ? db.courses[ed.round.courseId].holes[ed.h.n - 1].yards || 350 : 350, lie: s.length ? "fairway" : "tee", pen: 0 }); autoScore(); drawEdit(); },
+  shotpen: (d) => { const s = ed.h.shots[d.i]; s.pen = s.pen ? 0 : 1; autoScore(); drawEdit(); },
   delshot: (d) => { ed.h.shots.splice(d.i, 1); autoScore(); drawEdit(); },
   savehole: () => { if (ed.h.score < ed.h.par + 2) ed.h.cause = ed.h.again = null; ed.round.holes[ed.i] = ed.h; const f = ed.done; ed = null; sheet.close(); f(); },
 });
@@ -249,11 +317,12 @@ actions.delround = (d, b) => { if (b.dataset.sure) { db.rounds.splice(d.i, 1); s
 
 // ======================== BAG ========================
 function drawBag() {
-  const real = C.realDistances(db.rounds);
+  const shots = C.results(db.rounds), L = C.learn(db.bag, shots), side = (n) => (Math.abs(n) < 1 ? "straight" : `${Math.round(Math.abs(n))} ${n < 0 ? "left" : "right"}`);
   view.innerHTML = `<div class="page"><h1>Bag</h1><p class="soft">Carry is in yards. Miss is where the average shot ends up: minus is left. Spread is how far either side of that most shots finish. It started from your 30 December Trackman session.</p>
-    <table><tr><th>Club</th><th>Carry</th><th>Miss</th><th>Spread</th><th>On course</th></tr>${db.bag.map((b, i) => `<tr><td><b>${esc(b.name)}</b></td>${["carry", "bias", "spread"].map((k) => `<td><input type="number" data-i="${i}" data-k="${k}" value="${b[k]}" aria-label="${esc(b.name)} ${k}"></td>`).join("")}<td>${real[b.name] ? `${Math.round(real[b.name].avg)}<br><small>${real[b.name].n} shot${real[b.name].n > 1 ? "s" : ""}</small>` : "–"}</td></tr>`).join("")}</table>
-    <p class="soft">On course is the total distance between logged shots, including roll.</p>
+    <table><tr><th>Club</th><th>Carry</th><th>Miss</th><th>Spread</th><th>Caddy uses</th></tr>${db.bag.map((b, i) => `<tr><td><b>${esc(b.name)}</b></td>${["carry", "bias", "spread"].map((k) => `<td><input type="number" data-i="${i}" data-k="${k}" value="${b[k]}" aria-label="${esc(b.name)} ${k}"></td>`).join("")}<td>${L.clubs[i].n ? `<b>${Math.round(L.clubs[i].carry)}</b><br><small>${side(L.clubs[i].bias)}</small>` : "–"}</td></tr>`).join("")}</table>
+    <p class="soft">Caddy uses blends your numbers with real shots from finished rounds. After about 10 tagged shots with a club, your own results count for more than what's typed in.</p>${L.tagged ? `<p>${shots.filter((s) => C.BAD_STRIKES.includes(s.strike)).length} of ${L.tagged} tagged shots were fat, thin or shanked.</p>` : ""}
     <h2>Handicap</h2><input type="number" step="0.1" id="hcp" value="${db.set.hcp}" style="width:120px" aria-label="Handicap">
+    <h2>Shot database</h2><p>${allShots().length} shot${allShots().length === 1 ? "" : "s"} saved. The spreadsheet file has every one, with club, lie, distance, strike, wind and where it finished.</p><button data-act="csv">Save as a spreadsheet</button>
     <h2>Backup</h2><p class="soft">Everything is stored on this phone only, so save a copy now and then.</p><div class="row"><button data-act="backup">Save a copy</button><button data-act="restore">Load a copy</button></div><input type="file" id="file" accept=".json,application/json" hidden></div>`;
   view.querySelectorAll("table input").forEach((el) => (el.onchange = () => { const v = +el.value; if (el.dataset.k !== "bias" && !(v > 0)) { el.value = db.bag[el.dataset.i][el.dataset.k]; return toast("That needs to be above zero."); } db.bag[el.dataset.i][el.dataset.k] = v; save("bag"); }));
   $("#hcp").onchange = (e) => { const v = +e.target.value; if (v >= -8 && v <= 54 && e.target.value !== "") { db.set.hcp = v; save("set"); } else e.target.value = db.set.hcp; };
@@ -267,8 +336,16 @@ function drawBag() {
     } catch { toast("That file isn't a copy from this app."); }
   };
 }
+const allShots = () => db.rounds.flatMap((r) => r.holes.flatMap((h) => (h.shots || []).map((s, i) => ({ r, h, s, i, next: h.shots[i + 1]?.pos || h.end }))));
+actions.csv = () => {
+  const head = ["date", "course", "competition", "winter", "hole", "par", "shot", "club", "lie", "yards_to_pin", "went", "side_of_aim", "strike", "penalty", "wind_mph", "wind_from", "advised", "expected_strokes", "planned_only", "hole_score"];
+  const rows = allShots().map(({ r, h, s, i, next }) => { const x = C.results([{ holes: [{ shots: [s], end: next }] }])[0]; return [r.date, r.course, !!r.comp, !!r.winter, h.n, h.par, i + 1, s.club, s.lie, s.d, x ? Math.round(x.length) : "", x?.side != null ? Math.round(x.side) : "", s.strike, s.pen || 0, s.wind?.mph, s.wind?.from, s.advised, s.expected, !!s.sim, h.score]; });
+  const cell = (v) => { v = String(v ?? ""); if (/^[=+@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  download("\ufeff" + [head, ...rows].map((x) => x.map(cell).join(",")).join("\n"), "golf-shots.csv", "text/csv");
+};
+function download(text, name, type) { const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([text], { type })); el.download = name; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 5000); }
 actions.restore = () => $("#file").click();
-actions.backup = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: "golf-caddy", rounds: db.rounds, courses: db.courses, bag: db.bag })], { type: "application/json" })); a.download = `golf-caddy-${new Date().toLocaleDateString("en-CA")}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+actions.backup = () => download(JSON.stringify({ app: "golf-caddy", rounds: db.rounds, courses: db.courses, bag: db.bag }), `golf-caddy-${new Date().toLocaleDateString("en-CA")}.json`, "application/json");
 
 // ======================== COURSES ========================
 let found = [];
@@ -306,7 +383,7 @@ function openCourse(id) {
   $("#card").onchange = (e) => { const { i, k } = e.target.dataset, v = +e.target.value || null; if (k === "par" && !(v >= 3 && v <= 6)) { e.target.value = c.holes[i].par; return toast("Par needs to be 3 to 6."); } c.holes[i][k] = v; save("courses"); const r = db.round; if (r?.courseId === id && k === "par") { r.holes[i].par = v; save("round"); } };
   $("#corr").onchange = (e) => { c.corridor = Math.max(15, +e.target.value || 35); save("courses"); };
 }
-sheet.addEventListener("close", () => { ed = null; setup?.map.destroy(); setup = null; if (tab === "play" && !play.keep) render(); });
+sheet.addEventListener("close", () => { ed = null; setup?.map.destroy(); setup = null; if (tab === "play") { if (play.stale && play.map) { play.stale = false; refresh(true); } else if (!play.map || !db.round) render(); } });
 
 // ---------- Placing a tee and green by hand ----------
 let setup = null;

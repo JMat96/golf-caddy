@@ -68,6 +68,37 @@ export function yardages(from, hole) {
   return { front: inside(from, hole.green) ? 0 : Math.min(...hits), middle: mid, back: Math.max(...hits) };
 }
 
+// Where the flag is: 60% of the way from the middle to the front or back edge
+export function pinSpot(hole, from, at) {
+  const c = pin(hole), y = yardages(from, hole); if (at === "middle" || y.middle < 1) return c;
+  const d = (at === "front" ? y.front - y.middle : y.back - y.middle) * 0.6;
+  return [c[0] + ((c[0] - from[0]) / y.middle) * d, c[1] + ((c[1] - from[1]) / y.middle) * d];
+}
+// Rule-of-thumb wind: 1% shorter per mph into you, 0.5% longer per mph behind you
+export function windOn(wind, from, to) {
+  if (!wind?.mph) return { length: 1, across: 0, along: 0 };
+  const a = ((wind.from + 180) * Math.PI) / 180, w = [Math.sin(a) * wind.mph, Math.cos(a) * wind.mph], d = dist(from, to) || 1, f = [(to[0] - from[0]) / d, (to[1] - from[1]) / d];
+  const along = w[0] * f[0] + w[1] * f[1], across = w[0] * f[1] - w[1] * f[0]; // across: + blows to the right
+  return { along, across, length: Math.max(0.6, 1 + along * (along < 0 ? 0.01 : 0.005)) };
+}
+// Bunkers and water on the way: how far to reach each one, and how far to carry it
+export function hazardsAhead(course, hole, from) {
+  const to = pin(hole), max = dist(from, to) + 12, start = beside(hole.line, from).along, out = [];
+  const add = (kind, pts) => {
+    const near = pts.map((p) => ({ p, b: beside(hole.line, p) })).filter((x) => x.b.gap < 28 && x.b.along >= start - 2);
+    if (!near.length) return;
+    const ds = near.map((x) => dist(from, x.p)), side = near.reduce((s, x) => s + x.b.right, 0) / near.length;
+    const reach = Math.min(...ds); if (reach < 15 || reach > Math.min(max, 280)) return;
+    out.push({ kind, reach, carry: Math.max(...ds) + 2, side: side < -7 ? "left" : side > 7 ? "right" : "middle" });
+  };
+  for (const a of course.areas) if (a.kind === "bunker" || a.kind === "water") add(a.kind === "bunker" ? "Bunker" : "Water", a.poly);
+  for (const s of course.streams) { // where a stream crosses the hole
+    const mids = []; for (let i = 1; i < s.length; i++) for (let k = 0; k <= 1; k += 0.1) mids.push([s[i - 1][0] + k * (s[i][0] - s[i - 1][0]), s[i - 1][1] + k * (s[i][1] - s[i - 1][1])]);
+    add("Stream", mids.filter((p) => beside(hole.line, p).gap < 8));
+  }
+  return out.sort((a, b) => a.reach - b.reach);
+}
+
 // ---------- What is the ball lying in? ----------
 export function lieAt(course, hole, p) {
   const on = (kind) => course.areas.some((a) => a.kind === kind && inBox(p, a.box) && inside(p, a.poly));
@@ -110,6 +141,7 @@ export function expected(lie, yards, hcp = -5) {
   let t;
   if (lie === "green") t = lookup(FT, PUTT, yards * 3);
   else if (lie === "trees") t = lookup(D, TOUR.rough, yards) + (yards > 100 ? 0.6 : 0.45);
+  else if (lie === "deep") t = lookup(D, TOUR.rough, yards) + 0.2; // thick rough: my guess
   else t = lookup(D, TOUR[lie] || TOUR.rough, yards);
   return 1 + (t - 1) * stretch(hcp);
 }
@@ -131,15 +163,18 @@ const rollFor = (carry, winter) => (carry > 215 ? 18 : carry > 185 ? 12 : carry 
 const LUCK = (() => {
   let s = 12345; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const n = () => Math.sqrt(-2 * Math.log(r())) * Math.cos(2 * Math.PI * r());
-  return Array.from({ length: 160 }, (_, i) => ({ side: n(), len: n(), short: Math.abs(n()), duff: i < 8 ? 0.25 + r() * 0.3 : 0 }));
+  return Array.from({ length: 160 }, (_, i) => ({ side: n(), len: n(), short: Math.abs(n()), duff: 0.25 + r() * 0.3 }));
 })();
 
 // ---------- The caddy ----------
 // Plays every sensible club at a range of aims, 160 times each, and adds up what each costs.
-export function caddy({ course, hole, from, lie, bag, hcp, winter }) {
-  const target = pin(hole), toPin = dist(from, target), here = beside(hole.line, from), start = expected(lie, toPin, hcp);
-  const lieLoss = { rough: 0.94, sand: 0.88, trees: 0.8 }[lie] || 1, cold = winter ? 0.95 : 1, options = [];
-  const clubs = bag.filter((c) => lie === "tee" || c.name !== "Driver").map((c) => ({ ...c, eff: c.carry * cold * lieLoss }));
+// wind: { mph, from } where from is the compass direction it blows FROM, like a forecast.
+// pinAt: "front", "middle" or "back". style: "safe", "normal" or "attack".
+export function caddy({ course, hole, from, lie, bag, hcp, winter, wind, pinAt = "middle", style = "normal", duffs = 0.05 }) {
+  const target = pinSpot(hole, from, pinAt), toPin = dist(from, target), here = beside(hole.line, from), start = expected(lie, toPin, hcp);
+  const lieLoss = (carry) => (lie === "deep" ? (carry > 165 ? 0.72 : 0.85) : { rough: 0.94, sand: 0.88, trees: 0.8 }[lie] || 1), push = windOn(wind, from, target), cold = winter ? 0.95 : 1, options = [];
+  const badOnes = Math.round(Math.min(0.4, duffs * (lie === "tee" ? 0.6 : lie === "deep" ? 2 : 1)) * LUCK.length); // fat and thin shots
+  const clubs = bag.filter((c) => lie === "tee" || c.name !== "Driver").map((c) => ({ ...c, eff: c.carry * cold * lieLoss(c.carry) * push.length }));
   const shortest = Math.min(...clubs.map((c) => c.eff));
   if (toPin < shortest - 4) {
     const w = clubs.find((c) => c.name === "56°") || clubs[clubs.length - 1];
@@ -161,14 +196,14 @@ export function caddy({ course, hole, from, lie, bag, hcp, winter }) {
       for (const [i, k] of LUCK.entries()) {
         // From the trees, about 45% of full shots clip a branch and go nowhere (a guess)
         const clip = lie === "trees" && i % 20 < (c.punch ? 2 : 9);
-        const sd = c.pitch ? 0.09 : 0.055, power = clip ? 0.2 : k.duff || 1 + sd * (k.len - k.short) + (atPin ? sd * 0.4 : 0);
-        const carry = c.eff * ease * power, wide = c.bias + k.side * c.spread * (k.duff ? 0.4 : 1);
-        const land = [from[0] + fwd[0] * carry + right[0] * wide, from[1] + fwd[1] * carry + right[1] * wide], roll = rollFor(c.carry, winter) * (k.duff ? 0.3 : ease);
+        const sd = c.pitch ? 0.09 : 0.055, power = clip ? 0.2 : (i < badOnes ? k.duff : 0) || 1 + sd * (k.len - k.short) + (atPin ? sd * 0.4 : 0);
+        const bad = i < badOnes, carry = c.eff * ease * power, wide = c.bias + k.side * c.spread * (bad ? 0.4 : 1) + push.across * carry * 0.0075;
+        const land = [from[0] + fwd[0] * carry + right[0] * wide, from[1] + fwd[1] * carry + right[1] * wide], roll = rollFor(c.carry, winter) * (bad ? 0.3 : ease);
         const end = [land[0] + fwd[0] * roll, land[1] + fwd[1] * roll];
         let l = clip ? "trees" : lieAt(course, hole, land);
         if (!clip && l !== "water" && l !== "ob") l = course.streams.some((s) => s.some((p, i) => i && segmentsCross(land, end, s[i - 1], p)) || beside(s, land).gap < 2.5) ? "water" : lieAt(course, hole, end);
         count[l] = (count[l] || 0) + 1;
-        if (!k.duff) { sx += end[0]; sy += end[1]; solid++; }
+        if (!bad) { sx += end[0]; sy += end[1]; solid++; }
         ends.push(end);
         const left = dist(end, target);
         cost += 1 + (l === "ob" ? 1 + start : l === "water" ? 1 + expected("rough", left + 12, hcp) : expected(l === "tee" ? "fairway" : l, left, hcp));
@@ -176,13 +211,14 @@ export function caddy({ course, hole, from, lie, bag, hcp, winter }) {
       const n = LUCK.length, share = (l) => (count[l] || 0) / n, aim = [from[0] + fwd[0] * reach, from[1] + fwd[1] * reach];
       const across = [Math.cos(angle), -Math.sin(angle)], off = (aim[0] - base[0]) * across[0] + (aim[1] - base[1]) * across[1];
       options.push({ club: c.name, carry: c.eff * ease, cost: cost / n, trouble: share("ob") + share("water") + share("trees"), ob: share("ob"), water: share("water"), trees: share("trees"), sand: share("sand"),
-        good: atPin ? share("green") : share("fairway") + share("green"), atPin, aim, off, middle: [sx / solid, sy / solid], ends, left: dist([sx / solid, sy / solid], target) });
+        good: atPin ? share("green") : share("fairway") + share("green"), atPin, ease, aim, off, middle: [sx / solid, sy / solid], ends, left: dist([sx / solid, sy / solid], target) });
     }
   }
   if (!options.length) return null;
   // Best aim for each club, then the best club. Near-ties go to the one with less trouble,
   // because big numbers are what cost me most.
-  const pick = (list) => { const best = Math.min(...list.map((o) => o.cost)); return list.filter((o) => o.cost <= best + 0.05).sort((a, b) => a.trouble - b.trouble || a.cost - b.cost)[0]; };
+  const fear = { safe: 1.2, normal: 0, attack: 0 }[style], tie = style === "attack" ? 0 : 0.05, worry = (o) => o.cost + fear * o.trouble;
+  const pick = (list) => { const best = Math.min(...list.map(worry)); return list.filter((o) => worry(o) <= best + tie).sort((a, b) => a.trouble - b.trouble || a.cost - b.cost)[0]; };
   const perClub = [...new Set(options.map((o) => o.club))].map((n) => pick(options.filter((o) => o.club === n)));
   const best = pick(perClub);
   return { best, others: perClub.filter((o) => o !== best).sort((a, b) => a.cost - b.cost).slice(0, 3) };
@@ -205,13 +241,32 @@ export function strokesGained(h, hcp) {
   return out;
 }
 
-// Average distance each club has really gone on the course (GPS point to GPS point)
-export function realDistances(rounds) {
-  const seen = {};
+// ---------- Learning from tagged shots ----------
+// Every shot logged with real GPS, matched with where the next one was hit from.
+export const BAD_STRIKES = ["Fat", "Thin", "Shank"];
+export function results(rounds) {
+  const out = [];
   for (const r of rounds) for (const h of r.holes) h.shots?.forEach((s, i) => {
-    const n = h.shots[i + 1];
-    if (s.club && s.pos && n?.pos && !s.pen && ["tee", "fairway"].includes(s.lie) && !/pitch/.test(s.club)) (seen[s.club] ||= []).push(dist(toXY(s.pos.lat, s.pos.lon, s.pos), toXY(n.pos.lat, n.pos.lon, s.pos)));
+    const n = h.shots[i + 1], end = n ? !n.sim && n.pos : h.end;
+    if (!s.club || !s.pos || !end || s.sim || s.pen) return;
+    const e = toXY(end.lat, end.lon, s.pos), length = Math.hypot(...e); if (length > 400) return;
+    let side = null;
+    if (s.aim) { const a = toXY(s.aim.lat, s.aim.lon, s.pos), d = Math.hypot(...a) || 1; side = (e[0] * a[1] - e[1] * a[0]) / d; } // + is right of where he aimed
+    out.push({ club: s.club, lie: s.lie, length, side, full: s.full, strike: s.strike || null, winter: r.winter });
   });
-  return Object.fromEntries(Object.entries(seen).map(([c, a]) => [c, { n: a.length, avg: a.reduce((x, y) => x + y, 0) / a.length }]));
+  return out;
+}
+// Blends the typed-in numbers with real shots. The typed-in ones count as 10 shots, so
+// a club needs about 10 tagged shots before your own results lead.
+const PRIOR = 10;
+export function learn(bag, shots) {
+  const clubs = bag.map((b) => {
+    const mine = shots.filter((s) => s.club === b.name), sides = mine.filter((s) => s.side != null && s.length > 50 && s.strike !== "Shank").map((s) => s.side);
+    const lens = mine.filter((s) => s.full && ["tee", "fairway"].includes(s.lie) && !BAD_STRIKES.includes(s.strike)).map((s) => (s.length - rollFor(b.carry, s.winter)) / (s.winter ? 0.95 : 1));
+    const add = (a) => a.reduce((x, y) => x + y, 0), bias = (PRIOR * b.bias + add(sides)) / (PRIOR + sides.length);
+    return { ...b, carry: (PRIOR * b.carry + add(lens)) / (PRIOR + lens.length), bias, spread: Math.sqrt((PRIOR * b.spread ** 2 + add(sides.map((x) => (x - bias) ** 2))) / (PRIOR + sides.length)), n: mine.length };
+  });
+  const tagged = shots.filter((s) => s.strike); // share of fat, thin and shanked shots, starting from 5%
+  return { clubs, duffs: (2 + tagged.filter((s) => BAD_STRIKES.includes(s.strike)).length) / (40 + tagged.length), tagged: tagged.length };
 }
 export const CAUSES = ["Lost ball or OB", "Trees", "Water", "Fat or thin", "Shank or pulled wedge", "Bunker", "Chipping", "Three-putt", "Went for too much"];

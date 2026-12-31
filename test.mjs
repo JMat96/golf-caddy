@@ -28,4 +28,21 @@ show(1, H(1).line[0], "tee"); show(2, H(2).line[0], "tee"); show(3, H(3).line[0]
 // a left-pulling club should be aimed right
 const l = c.caddy({ course: { ...course, areas: course.areas.filter((a) => a.kind === "green"), boundary: null }, hole: H(2), from: H(2).line[0], lie: "tee", hcp: 12, winter: false, bag: [{ name: "X", carry: 150, bias: -12, spread: 4 }] });
 assert(l.best.off > 3, "aims right for a left miss"); 
+// ---- wind, pin, hazards, learning ----
+const north = c.windOn({ mph: 10, from: 0 }, [0, 0], [0, 100]); near(north.length, 0.9, 1e-9, "10 mph into you"); near(north.across, 0, 1e-9, "no cross");
+assert(c.windOn({ mph: 10, from: 270 }, [0, 0], [0, 100]).across > 9.9, "a west wind blows a northward shot right");
+near(c.windOn({ mph: 10, from: 180 }, [0, 0], [0, 100]).length, 1.05, 1e-9, "10 mph behind");
+near(c.pinSpot({ green: sq }, [0, 0], "front")[1], 94, 0.01, "front pin");
+const hz = c.hazardsAhead(course, H(1), H(1).line[0]); assert(hz.some((z) => z.kind === "Bunker" && z.side === "right"), "sees the right bunker");
+assert(c.hazardsAhead(course, H(7), [630, 200]).some((z) => z.kind === "Stream"), "sees the stream");
+const wOpt = (wind) => c.caddy({ course, hole: H(2), from: H(2).line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 12, winter: false, wind });
+console.log("150 par 3, still:", wOpt(null).best.club, "| 15 into:", wOpt({ mph: 15, from: 180 }).best.club, "| 15 behind:", wOpt({ mph: 15, from: 0 }).best.club, "| 15 L to R: off", wOpt({ mph: 15, from: 90 }).best.off.toFixed(0));
+const st = (style) => c.caddy({ course, hole: H(7), from: H(7).line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 12, winter: false, style }).best; const S1 = st("safe"), A1 = st("attack");
+console.log("hole 7 safe:", S1.club, S1.trouble.toFixed(2), "attack:", A1.club, A1.trouble.toFixed(2)); assert(S1.trouble <= A1.trouble && A1.cost <= S1.cost, "safe is safer, attack is cheaper on average");
+// 30 shots finishing 170 out and 12 right of the aim should pull the 7-iron that way
+const P = { lat: 53.4, lon: -2.6 }, mk = (x, y) => c.toLatLon([x, y], P), shot = (extra) => ({ club: "7-iron", lie: "fairway", pen: 0, full: true, strike: "Good", pos: P, aim: mk(0, 160), ...extra });
+const rd = { winter: false, holes: Array.from({ length: 30 }, () => ({ shots: [shot()], end: mk(12, 170) })) }, L = c.learn(c.DEFAULT_BAG, c.results([rd])), seven = L.clubs.find((b) => b.name === "7-iron");
+near(seven.bias, (10 * 1 + 30 * 12) / 40, 0.05, "learns the miss"); near(seven.carry, (10 * 158 + 30 * (Math.hypot(12, 170) - 5)) / 40, 0.05, "learns the carry"); assert(L.duffs < 0.05);
+assert.equal(c.results([{ holes: [{ shots: [shot({ sim: true })], end: mk(0, 9) }] }]).length, 0, "ignores planned shots");
+assert.equal(c.learn(c.DEFAULT_BAG, []).clubs[0].carry, 226, "no shots, no change");
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");

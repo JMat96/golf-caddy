@@ -4,6 +4,8 @@ A golf app for Android that runs from a web page and works with no signal. It do
 
 - **Yardages** to the front, middle and back, from GPS
 - **Club and target advice**, from my own carries and misses against each hole's trouble
+- **Shot tagging**: strike, penalty and where it finished, which the advice then learns from
+- **Competition mode**: hides live advice, which Rule 4.3a bans during a round
 - **Doubles tracker**: what caused each one, and whether it was a bad swing or a bad choice
 - **Strokes gained**, from shots logged with one tap or copied in from Shot Scope afterwards
 
@@ -27,12 +29,17 @@ No build step and nothing to install. To run it on a PC: `python -m http.server`
 
 For each club it tries nine aim lines and plays 160 shots along each, using that club's carry, usual miss and spread. Each finish is scored by how many strokes it normally takes to hole out from there. The cheapest option wins, and near-ties go to the one with less trouble.
 
+## How it learns
+
+`learn()` in `core.js` blends the Bag numbers with tagged shots from finished rounds. The Bag numbers count as 10 shots, so real results lead after about 10 with a club. Shots logged while planning, not from GPS, are never used.
+
 ## What's a guess
 
-- Shot spread for each club, and the 8 in 160 fat shots
+- Shot spread for each club, and 1 in 20 full shots being fat or thin, until there are tagged shots to learn from
 - 45% of full shots from trees hitting a branch
 - The handicap baseline: PGA Tour averages stretched to my handicap
-- Wind and slope are ignored
+- Wind: 1% shorter per mph into you, 0.5% longer per mph behind, and a rough sideways push
+- Slope is ignored
 
 ## Credits
 

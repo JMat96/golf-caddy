@@ -36,12 +36,15 @@ table{width:100%;border-collapse:collapse}th{font-size:13px;font-weight:600;colo
 .card{padding:10px 12px;border-top:1px solid var(--line)}
 .card h2{margin:0;font-size:25px}.card p{margin:3px 0 0;font-size:15px}
 .opts{display:flex;gap:8px;overflow-x:auto;padding:8px 0 2px}.opts button{flex:none;font-size:14px;text-align:left;line-height:1.2;padding:4px 10px}.opts small{display:block;font-size:13px;font-weight:400}.opts [aria-pressed=true] small{color:#d5e5dc}
+.haz{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px!important;color:var(--soft)}.haz b{color:var(--ink)}
+.cond{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 8px}.cond>*{min-height:44px;font-size:14px;padding:0 8px;font-weight:500}
+.last{padding:8px 12px;background:var(--wash);border-top:1px solid var(--line)}.last .opts{padding:6px 0 0}.last .opts button{min-height:44px;padding:0 13px}
 .act{padding:0 12px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .lbl{font:700 15px Barlow,sans-serif;fill:#fff;paint-order:stroke;stroke:#10201a;stroke-width:4px;text-anchor:middle}
 dialog{border:0;border-radius:16px 16px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:640px;max-height:92dvh;margin:auto auto 0;color:var(--ink);overflow-y:auto}dialog::backdrop{background:#0008}
 .count{display:grid;grid-template-columns:1fr 52px 56px 52px;align-items:center;gap:6px;margin:10px 0}.count .num{font-size:34px;text-align:center}.count button{padding:0;font-size:24px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.chips button{font-size:15px;font-weight:500}
-.shot{display:grid;grid-template-columns:62px 1fr 1fr 44px;gap:6px;margin:6px 0;align-items:center}.shot select{padding:0 4px;font-size:14px}.shot button{padding:0}
+.shot{display:grid;grid-template-columns:56px 1fr 1fr 44px 40px;gap:6px;margin:6px 0;align-items:center}.shot select{padding:0 4px;font-size:14px}.shot button{padding:0}
 .key{display:grid;grid-template-columns:1fr 1fr;gap:14px 10px;margin:12px 0}.key .num{font-size:36px}.key .good{color:#137045}.key .bad{color:var(--red)}
 .holes{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}.holes button{padding:4px 0;min-height:54px;line-height:1.1;border-color:var(--line)}.holes small{display:block;font-size:12px}.holes .dbl{background:#fbe3e0;border-color:#eba9a2}.holes .bird{background:#dff2e6;border-color:#9fd2b3}
 svg.chart{width:100%;height:190px;display:block}.chart text{font:13px system-ui,Roboto,sans-serif;fill:var(--soft)}
