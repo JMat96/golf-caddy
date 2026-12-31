@@ -51,6 +51,8 @@ document.addEventListener("visibilitychange", keepAwake);
 // ======================== PLAY ========================
 const play = { map: null, ball: null, plan: false, target: null, advice: null, pick: null, lie: "tee", lieSet: false, clubSet: null };
 const course = () => db.courses[db.round?.courseId];
+const isDemo = () => course()?.id === "way-1"; // made up, so there is no real photo of it
+const photoOn = () => db.set.sat && !isDemo();
 const hole = () => course().holes[db.round.at];
 const card = () => db.round.holes[db.round.at];
 // Competition mode. Rule 4.3a bans a device recommending a club or line from where the ball is
@@ -71,7 +73,7 @@ function drawPlay() {
   view.innerHTML = `<div class="play"><div class="top">
     <div class="row"><button class="step" data-act="step" data-by="-1" aria-label="Previous hole">‹</button><div><h1>Hole ${h.n}</h1><small>${comp() ? "Competition mode. " : ""}Par ${k.par}${h.yards ? `, ${h.yards} yds` : ""}${h.si ? `, SI ${h.si}` : ""}</small></div><button class="step" data-act="step" data-by="1" aria-label="Next hole">›</button></div>
     ${h.line ? `<div class="yards"><div><span>Front</span><b class="num" id="yf"></b></div><div><b class="num" id="ym"></b><span id="src"></span></div><div><span>Back</span><b class="num" id="yb"></b></div></div>` : ""}</div>
-    ${h.line ? `<div class="map"><svg aria-label="Map of hole ${h.n}"></svg><div class="over"><button data-act="sat" aria-pressed="${db.set.sat}">Photo</button><button data-act="recentre">Reset</button><button data-act="plan" id="plan"></button></div><div class="note">${db.set.sat ? "Photo: Esri, Maxar, Earthstar Geographics. " : ""}Map © OpenStreetMap</div></div>
+    ${h.line ? `<div class="map"><svg aria-label="Map of hole ${h.n}"></svg><div class="over">${isDemo() ? "" : `<button data-act="sat" aria-pressed="${db.set.sat}">Photo</button>`}<button data-act="recentre">Reset</button><button data-act="plan" id="plan"></button></div><div class="note">${isDemo() ? "Made-up demo course" : `${photoOn() ? "Photo: Esri, Maxar, Earthstar Geographics. " : ""}Map © OpenStreetMap`}</div></div>
     <div id="last"></div><div class="card" id="caddy"></div>` : `<div class="page" style="flex:1"><h2>This hole isn't on the map yet</h2><p>Place the tee and green on the aerial photo, and you'll get yardages and club advice.</p><button class="go" data-act="setup" data-n="${db.round.at}" data-id="${esc(db.round.courseId)}">Place tee and green</button></div>`}
     ${h.line && comp() ? `<div class="cond" style="grid-template-columns:1fr"><button data-act="wind" id="windb"></button></div>` : h.line ? `<div class="cond"><button data-act="wind" id="windb"></button><select id="pinat" aria-label="Pin position">${["front", "middle", "back"].map((v) => `<option value="${v}">Pin ${v}</option>`).join("")}</select><select id="style" aria-label="How to play it">${[["safe", "Play safe"], ["normal", "Balanced"], ["attack", "Attack"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>` : ""}
     <div class="act">${h.line ? `<select id="lie" aria-label="Lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><select id="club" aria-label="Club">${db.bag.map((b) => `<option>${esc(b.name)}</option>`).join("")}</select>
@@ -80,7 +82,7 @@ function drawPlay() {
   if (!h.line) return;
   Object.assign(play, { ball: null, target: null, advice: null, pick: null, plan: false, lieSet: false, clubSet: null, fitAt: null });
   play.map = new HoleMap($(".map svg"), { onTarget: (p) => { play.target = p; play.aimed = true; play.pick = null; showMarks(); }, onBall: (p) => { play.ball = p; play.lieSet = false; refresh(true); } });
-  play.map.sat = db.set.sat; play.map.show(course(), h);
+  play.map.sat = photoOn(); play.map.show(course(), h);
   $("#lie").onchange = (e) => { play.lie = e.target.value; play.lieSet = true; refresh(true); };
   $("#club").onchange = (e) => { play.clubSet = e.target.value; const o = play.advice && [play.advice.best, ...play.advice.others].find((x) => x.club === play.clubSet); if (o) choose(o); };
   play.pinAt = "middle"; if (!comp()) { $("#pinat").value = "middle"; $("#style").value = db.set.style || "normal"; } windLabel(); drawLast();
