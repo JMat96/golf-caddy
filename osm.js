@@ -3,7 +3,10 @@ import { toXY, boxOf, centre, dist, inside, beside } from "./core.js";
 
 // Free public servers. If one is busy, the next is tried.
 const SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+let lastFail = 0;
 async function ask(query) {
+  // These servers are free and block phones that keep retrying, so leave them alone for a bit after a failure
+  if (Date.now() - lastFail < 45000) throw new Error("The map servers were busy. Give it a minute before trying again.");
   for (const url of SERVERS) {
     try {
       const r = await fetch(url, { method: "POST", body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(30000) });
@@ -12,6 +15,7 @@ async function ask(query) {
       if (!j.remark) return j.elements;
     } catch { /* busy or offline: try the next server */ }
   }
+  lastFail = Date.now();
   throw new Error("The map servers are busy or you're offline. Try again in a minute.");
 }
 export async function findCourses(lat, lon, radius = 8000) {
@@ -55,6 +59,10 @@ export function parseCourse(els, c) {
     const kind = KIND[t.golf] || (t.natural === "water" ? "water" : t.natural || t.landuse === "forest" ? "wood" : null);
     if (kind) for (const poly of rings(e, xy)) if (poly.length > 2) areas.push({ kind, poly, box: boxOf(poly) });
   }
+  // Leave out next door's course: keep only things within 60 yards of this one
+  if (boundary) { const b = boxOf(boundary), near = (x) => x[2] > b[0] - 60 && x[0] < b[2] + 60 && x[3] > b[1] - 60 && x[1] < b[3] + 60;
+    const mine = areas.filter((a) => near(a.box) && (["wood", "water"].includes(a.kind) || a.poly.some((p) => inside(p, boundary)))); areas.length = 0; areas.push(...mine);
+    const wet = streams.filter((s) => near(boxOf(s))); streams.length = 0; streams.push(...wet); }
   const greens = areas.filter((a) => a.kind === "green"), holes = [];
   for (const { t, line } of lines) {
     if (boundary && !inside(line[line.length - 1], boundary)) continue; // next door's course
@@ -71,14 +79,51 @@ export function parseCourse(els, c) {
 export function blankCourse(name, lat, lon) {
   return finish({ id: "own-" + Date.now(), name, origin: { lat, lon }, holes: [], areas: [], streams: [], boundary: null, corridor: 35 });
 }
-// Poulton Park's card. Pars add to 69. Yellow yards and stroke indexes are only filled in
-// where the club's own hole pages gave them; the rest should be typed in off the card.
-const POULTON = { par: [4, 3, 5, 4, 4, 3, 4, 5, 3, 4, 3, 5, 4, 4, 3, 4, 4, 3], yards: { 1: 244, 10: 244, 4: 333, 13: 382, 6: 176, 15: 187, 7: 351, 16: 334 }, si: { 1: 17, 10: 18, 4: 12, 13: 7, 6: 16, 15: 14, 7: 3, 16: 6 } };
-function finish(course) {
-  const card = /poulton park/i.test(course.name) ? POULTON : null;
+// ---------- Poulton Park ----------
+// OpenStreetMap has its greens, tees and fairways but no hole numbers, so the order is set here.
+// Each line runs from the tee, through the fairway, to the green. They were matched up by
+// comparing distances with the scorecard. Holes 10 to 18 play the same greens again.
+const P = {
+  1: [[53.42022, -2.54986], [53.42011, -2.5516], [53.42011, -2.55317]],
+  2: [[53.42039, -2.55304], [53.42106, -2.55156]],
+  3: [[53.42135, -2.55165], [53.4219, -2.553], [53.42227, -2.554], [53.42271, -2.55555], [53.42342, -2.55701]],
+  4: [[53.42346, -2.55805], [53.42364, -2.5596], [53.42362, -2.5611], [53.42353, -2.56253]],
+  5: [[53.4233, -2.56335], [53.42331, -2.565], [53.42333, -2.5666], [53.42335, -2.56727]],
+  6: [[53.42376, -2.56621], [53.4237, -2.5638]],
+  7: [[53.42425, -2.56204], [53.42406, -2.5604], [53.42393, -2.559], [53.42369, -2.55753]],
+  8: [[53.42372, -2.55654], [53.42314, -2.55505], [53.42264, -2.553], [53.42205, -2.55205], [53.42181, -2.55162]],
+  9: [[53.42122, -2.55101], [53.4203, -2.5493]],
+};
+for (let n = 1; n <= 9; n++) P[n + 9] = P[n];
+P[12] = [[53.42156, -2.55091], ...P[3].slice(1)];
+P[18] = [[53.42156, -2.55091], P[9][1]];
+// Pars add to 69. Yards for 1, 4, 6, 7, 10, 13, 15 and 16 are the club's own (second row of its
+// table); 3, 5, 8, 9, 12, 14, 17 and 18 are from other sites and may be off other tees. 2 and 11
+// disagree between sites, so they use the measured length.
+const POULTON = {
+  par: [4, 3, 5, 4, 4, 3, 4, 5, 3, 4, 3, 5, 4, 4, 3, 4, 4, 3],
+  yards: { 1: 244, 10: 244, 4: 333, 13: 382, 6: 176, 15: 187, 7: 351, 16: 334, 3: 470, 5: 303, 8: 510, 9: 171, 12: 520, 14: 289, 17: 440, 18: 203 },
+  si: { 1: 17, 10: 18, 4: 12, 13: 7, 6: 16, 15: 14, 7: 3, 16: 6 },
+};
+const length = (line) => line.slice(1).reduce((s, p, j) => s + dist(line[j], p), 0);
+export const isPoulton = (c) => Math.hypot(...toXY(53.4219, -2.55785, c.origin)) < 900 && !c.id.startsWith("own-");
+// Fills in Poulton's hole order and card. Also run on courses saved before this existed.
+export function addKnownHoles(course) {
+  if (!isPoulton(course) || course.holes.some((h) => h.line)) return false;
+  const greens = course.areas.filter((a) => a.kind === "green");
+  course.name = "Poulton Park";
   course.holes = Array.from({ length: 18 }, (_, i) => {
-    const n = i + 1, h = course.holes.find((x) => x.n === n) || { n, line: null, green: null }, len = h.line ? h.line.slice(1).reduce((s, p, j) => s + dist(h.line[j], p), 0) : 0;
-    return { ...h, par: card?.par[i] ?? h.par ?? (len ? (len < 250 ? 3 : len < 475 ? 4 : 5) : 4), si: card?.si[n] ?? h.si ?? null, yards: card?.yards[n] ?? (len ? Math.round(len) : null), obLeft: null, obRight: null };
+    const n = i + 1, line = P[n].map(([lat, lon]) => toXY(lat, lon, course.origin)), end = line[line.length - 1];
+    const g = greens.map((a) => ({ a, d: dist(end, centre(a.poly)) })).sort((a, b) => a.d - b.d)[0];
+    return { n, line, green: g?.d < 25 ? g.a.poly : null, par: POULTON.par[i], si: POULTON.si[n] ?? null, yards: POULTON.yards[n] ?? Math.round(length(line)), obLeft: null, obRight: null };
   });
+  return true;
+}
+function finish(course) {
+  course.holes = Array.from({ length: 18 }, (_, i) => {
+    const n = i + 1, h = course.holes.find((x) => x.n === n) || { n, line: null, green: null }, len = h.line ? length(h.line) : 0;
+    return { ...h, par: h.par ?? (len ? (len < 250 ? 3 : len < 475 ? 4 : 5) : 4), si: h.si ?? null, yards: len ? Math.round(len) : null, obLeft: null, obRight: null };
+  });
+  addKnownHoles(course);
   return course;
 }

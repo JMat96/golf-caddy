@@ -1,6 +1,6 @@
 // app.js: the screens. The golf maths is in core.js, map drawing in map.js.
 import * as C from "./core.js";
-import { findCourses, downloadCourse, blankCourse, parseCourse } from "./osm.js";
+import { findCourses, downloadCourse, blankCourse, parseCourse, addKnownHoles } from "./osm.js";
 import { DEMO, demoElements } from "./demo.js";
 import { HoleMap } from "./map.js";
 
@@ -12,6 +12,7 @@ const db = {
   courses: read("courses", {}), rounds: read("rounds", []), round: read("round", null), bag: read("bag", C.DEFAULT_BAG),
   set: { hcp: 11.9, winter: month < 3 || month > 9, sat: false, courseId: null, ...read("set", {}) },
 };
+for (const c of Object.values(db.courses)) if (addKnownHoles(c)) write("courses", db.courses);
 const save = (...keys) => keys.map((k) => write(k, db[k])).every(Boolean);
 
 // ---------- Small helpers ----------
@@ -415,7 +416,9 @@ actions.setup = (d) => {
   openSheet(`<div class="row"><h1>Hole ${h.n}</h1><button class="fix" data-act="${back ? "backcourse" : "close"}" data-id="${esc(d.id)}">Done</button></div><p id="tip"></p><div class="map" style="height:58dvh"><svg></svg><div class="note">Photo: Esri, Maxar, Earthstar Geographics. Map © OpenStreetMap</div></div><div class="row" style="margin-top:10px"><button data-act="place" data-w="tee">Place tee</button><button data-act="place" data-w="green">Place green</button></div>`);
   setup = { c, h, tee: h.line?.[0] || null, green: h.line ? C.pin(h) : null };
   setup.map = new HoleMap($(".map svg", sheet), { onTap: (p) => {
-    if (setup.what === "tee") setup.tee = p; else { setup.green = p; h.green = Array.from({ length: 16 }, (_, i) => [p[0] + 12 * Math.cos((i / 16) * 6.283), p[1] + 13 * Math.sin((i / 16) * 6.283)]); }
+    if (setup.what === "tee") setup.tee = p; else { // use the real green if one is mapped there, or draw a rough circle
+      const real = c.areas.find((x) => x.kind === "green" && (C.inside(p, x.poly) || C.dist(p, C.centre(x.poly)) < 15));
+      h.green = real?.poly || Array.from({ length: 16 }, (_, i) => [p[0] + 12 * Math.cos((i / 16) * 6.283), p[1] + 13 * Math.sin((i / 16) * 6.283)]); setup.green = C.centre(h.green); }
     if (setup.tee && setup.green) { h.line = [setup.tee, ...(h.line?.slice(1, -1) || []), setup.green]; h.yards = Math.round(C.lineLength(h.line)); save("courses"); }
     setup.map.hole = h; setup.map.drawShapes(); setup.map.setMarks({ ball: setup.tee, shots: [] }); placing(setup.what === "tee" && !setup.green ? "green" : setup.what);
   } });

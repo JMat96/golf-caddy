@@ -1,6 +1,6 @@
 // map.js: draws one hole with the tee at the bottom and the green at the top.
 // Drag to move, pinch to zoom, tap to set a target, drag the markers.
-import { toLatLon, toXY, dist, pin } from "./core.js";
+import { toLatLon, toXY, dist, pin, boxOf } from "./core.js";
 const NS = "http://www.w3.org/2000/svg";
 const COLOUR = { fairway: "#8fce6c", green: "#cdf3a4", bunker: "#f4e4b4", water: "#3f8fc4", wood: "#205c39", tee: "#a9d98c" };
 const ORDER = ["wood", "fairway", "tee", "water", "bunker", "green"];
@@ -29,6 +29,9 @@ export class HoleMap {
     this.up_ = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]; this.W = W; this.H = H;
     this.mid = line ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a;
     this.k = line ? Math.min((H - 80) / len, 5) : 0.6;
+    if (!line && this.course.boundary) { // no hole yet: show the whole course
+      const x = boxOf(this.course.boundary); this.mid = [(x[0] + x[2]) / 2, (x[1] + x[3]) / 2]; this.k = 0.94 * Math.min(W / (x[2] - x[0]), H / (x[3] - x[1]));
+    }
     this.apply();
   }
   apply() {

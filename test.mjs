@@ -1,7 +1,7 @@
 // Run with: node test.mjs
 import assert from "node:assert";
 import * as c from "./core.js";
-import { parseCourse } from "./osm.js";
+import { parseCourse, isPoulton } from "./osm.js";
 import { DEMO, demoElements } from "./demo.js";
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: got ${a}, wanted ${b}`);
 const o = { lat: 53.4, lon: -2.6 };
@@ -49,4 +49,13 @@ assert.equal(c.learn(c.DEFAULT_BAG, []).clubs[0].carry, 226, "no shots, no chang
 near(226 * (1 - c.conditionsFactor(20 - 10 / 1.8, false)), 2.3, 0.3, "driver loses 2 to 2.5 yards per 10F"); near(124 * (1 - c.conditionsFactor(20 - 10 / 1.8, false)), 1.3, 0.1, "wedge loses 1.3 yards per 10F");
 near(c.conditionsFactor(undefined, true), 0.953, 0.001, "winter with no forecast is still about 5%"); assert.equal(c.conditionsFactor(null, false), 1);
 console.log("150 par 3 at 30C:", c.caddy({ course, hole: H(2), from: H(2).line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 12, temp: 30 }).best.club, "| at 0C:", c.caddy({ course, hole: H(2), from: H(2).line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 12, temp: 0 }).best.club);
+// ---- Poulton Park: hole order added to a map with no hole numbers ----
+const PG = { type: "way", osm: 7, name: "Poulton Golf Club", lat: 53.4219, lon: -2.55785 }, ring = (lat, lon, r) => Array.from({ length: 13 }, (_, i) => c.toLatLon([r * Math.cos(i * 0.5236), r * Math.sin(i * 0.5236)], { lat, lon }));
+const greensAt = [[53.42011, -2.55317], [53.42106, -2.55156], [53.42342, -2.55701], [53.42353, -2.56253], [53.42335, -2.56727], [53.4237, -2.5638], [53.42369, -2.55753], [53.42181, -2.55162], [53.4203, -2.5493]];
+const pp = parseCourse([{ type: "way", id: 7, tags: {}, geometry: [[53.4195, -2.5485], [53.4195, -2.568], [53.425, -2.568], [53.425, -2.5485], [53.4195, -2.5485]].map(([lat, lon]) => ({ lat, lon })) },
+  ...greensAt.map(([a, b], i) => ({ type: "way", id: 20 + i, tags: { golf: "green" }, geometry: ring(a, b, 11) })), { type: "way", id: 99, tags: { golf: "green" }, geometry: ring(53.41925, -2.54428, 11) }], PG);
+assert(isPoulton(pp) && !isPoulton(course)); assert.equal(pp.areas.length, 9, "Birchwood's green is left out");
+assert(pp.holes.every((h) => h.line && h.green), "all 18 holes have a line and a green"); assert.equal(pp.holes.reduce((s, h) => s + h.par, 0), 69);
+assert.equal(new Set(pp.holes.slice(0, 9).map((h) => h.green)).size, 9, "nine different greens");
+console.log("Poulton map v card:", pp.holes.map((h) => `${h.n}: ${Math.round(c.lineLength(h.line))}/${h.yards}`).join("  "));
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");
