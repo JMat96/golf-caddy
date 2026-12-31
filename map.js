@@ -27,8 +27,10 @@ export class HoleMap {
     let a = line && ball && dist(ball, b) < dist(line[0], b) + 60 && dist(ball, b) > 15 ? ball : line?.[0] || [0, 0], len = dist(a, b) || 1;
     if (len < 90) { a = [b[0] + ((a[0] - b[0]) * 90) / len, b[1] + ((a[1] - b[1]) * 90) / len]; len = 90; }
     this.up_ = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]; this.W = W; this.H = H;
+    // Leave room for the flag at the top and the credit at the bottom, and sit between the side panels
+    const play = !!this.svg.closest(".play"); this.cx = W / 2 + (play ? 12 : 0); this.cy = H / 2 + (play ? 4 : 0);
     this.mid = line ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a;
-    this.k = line ? Math.min((H - 80) / len, 5) : 0.6;
+    this.k = line ? Math.min((H - 92) / len, 5) : 0.6;
     if (!line && this.course.boundary) { // no hole yet: show the whole course
       const x = boxOf(this.course.boundary); this.mid = [(x[0] + x[2]) / 2, (x[1] + x[3]) / 2]; this.k = 0.94 * Math.min(W / (x[2] - x[0]), H / (x[3] - x[1]));
     }
@@ -36,11 +38,11 @@ export class HoleMap {
   }
   apply() {
     const [ux, uy] = this.up_, rx = uy, ry = -ux, k = this.k, [mx, my] = this.mid;
-    this.world.setAttribute("transform", `matrix(${k * rx} ${-k * ux} ${k * ry} ${-k * uy} ${this.W / 2 - k * (mx * rx + my * ry)} ${this.H / 2 + k * (mx * ux + my * uy)})`);
+    this.world.setAttribute("transform", `matrix(${k * rx} ${-k * ux} ${k * ry} ${-k * uy} ${this.cx - k * (mx * rx + my * ry)} ${this.cy + k * (mx * ux + my * uy)})`);
     this.drawMarks(); clearTimeout(this.tt); this.tt = setTimeout(() => this.drawTiles(), 120);
   }
-  toScreen(p) { const [ux, uy] = this.up_, dx = p[0] - this.mid[0], dy = p[1] - this.mid[1]; return [this.W / 2 + this.k * (dx * uy - dy * ux), this.H / 2 - this.k * (dx * ux + dy * uy)]; }
-  toWorld([sx, sy]) { const [ux, uy] = this.up_, r = (sx - this.W / 2) / this.k, u = (this.H / 2 - sy) / this.k; return [this.mid[0] + r * uy + u * ux, this.mid[1] - r * ux + u * uy]; }
+  toScreen(p) { const [ux, uy] = this.up_, dx = p[0] - this.mid[0], dy = p[1] - this.mid[1]; return [this.cx + this.k * (dx * uy - dy * ux), this.cy - this.k * (dx * ux + dy * uy)]; }
+  toWorld([sx, sy]) { const [ux, uy] = this.up_, r = (sx - this.cx) / this.k, u = (this.cy - sy) / this.k; return [this.mid[0] + r * uy + u * ux, this.mid[1] - r * ux + u * uy]; }
   zoom(f, at) { const before = this.toWorld(at); this.k = Math.max(0.15, Math.min(8, this.k * f)); const after = this.toWorld(at); this.mid = [this.mid[0] + before[0] - after[0], this.mid[1] + before[1] - after[1]]; this.apply(); }
   // ---------- drawing ----------
   drawShapes() {
@@ -71,7 +73,8 @@ export class HoleMap {
   drawMarks() {
     if (!this.up_) return;
     const { ball, target, ends, shots } = this.marks, P = (p) => this.toScreen(p), s = [];
-    const label = (p, t, dx = 0) => s.push(`<text class="lbl" x="${p[0] + dx}" y="${p[1]}">${t}</text>`);
+    const pills = (this.marks.hazards || []).map((z) => P(z.at));
+    const label = (p, t, dx = 0) => { if (pills.some((q) => Math.abs(q[0] - p[0] - dx) < 36 && Math.abs(q[1] - p[1]) < 20)) dx = pills.some((q) => q[0] > p[0] + 8 && Math.abs(q[1] - p[1]) < 20) ? -46 : 26; s.push(`<text class="lbl" x="${p[0] + dx}" y="${p[1]}">${t}</text>`); };
     for (const e of ends || []) { const p = P(e); s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#ffd23f" fill-opacity=".75"/>`); }
     if (this.hole?.line) { const p = P(pin(this.hole)); s.push(`<path d="M${p[0]} ${p[1]}v-26" stroke="#10201a" stroke-width="2.5"/><path d="M${p[0]} ${p[1] - 27}l15 6l-15 6z" fill="#d02a1e"/>`); }
     (shots || []).forEach((q, i) => { const p = P(q); s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="#10201a"/><text x="${p[0]}" y="${p[1] + 4}" text-anchor="middle" fill="#fff" style="font:700 13px Barlow,sans-serif">${i + 1}</text>`); });
@@ -82,6 +85,8 @@ export class HoleMap {
       if (dist(a, b) > 55) label([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Math.round(dist(ball, target)), -20); if (left > 18 && dist(b, g) > 45) label([(b[0] + g[0]) / 2, (b[1] + g[1]) / 2], Math.round(left), -20);
       s.push(`<circle cx="${b[0]}" cy="${b[1]}" r="15" fill="#fff" fill-opacity=".25" stroke="#fff" stroke-width="3"/><circle cx="${b[0]}" cy="${b[1]}" r="2.5" fill="#fff"/>`);
     }
+    // Yards to carry each bunker or stream
+    for (const z of this.marks.hazards || []) { const p = P(z.at), t = Math.round(z.carry); s.push(`<rect x="${p[0] - 17}" y="${p[1] - 10}" width="34" height="19" rx="9.5" fill="${z.kind === "Bunker" ? "#f4e4b4" : "#a9d6f2"}"/><text x="${p[0]}" y="${p[1] + 4.5}" text-anchor="middle" fill="#10201a" style="font:700 14px Barlow,sans-serif">${t}</text>`); }
     if (ball) { const a = P(ball); s.push(`<circle cx="${a[0]}" cy="${a[1]}" r="9" fill="#1769d2" stroke="#fff" stroke-width="3"/>`); }
     this.markLayer.innerHTML = s.join("");
   }

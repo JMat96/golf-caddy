@@ -85,11 +85,11 @@ export function windOn(wind, from, to) {
 export function hazardsAhead(course, hole, from) {
   const to = pin(hole), max = dist(from, to) + 12, start = beside(hole.line, from).along, out = [];
   const add = (kind, pts) => {
-    const near = pts.map((p) => ({ p, b: beside(hole.line, p) })).filter((x) => x.b.gap < 28 && x.b.along >= start - 2);
+    const near = pts.map((p) => ({ p, b: beside(hole.line, p) })).filter((x) => x.b.gap < 28 && x.b.along >= start + 12) // skip anything level with or behind the ball;
     if (!near.length) return;
     const ds = near.map((x) => dist(from, x.p)), side = near.reduce((s, x) => s + x.b.right, 0) / near.length;
     const reach = Math.min(...ds); if (reach < 15 || reach > Math.min(max, 280)) return;
-    out.push({ kind, reach, carry: Math.max(...ds) + 2, side: side < -7 ? "left" : side > 7 ? "right" : "middle" });
+    out.push({ kind, at: near.reduce((s, x) => [s[0] + x.p[0] / near.length, s[1] + x.p[1] / near.length], [0, 0]), reach, carry: Math.max(...ds) + 2, side: side < -7 ? "left" : side > 7 ? "right" : "middle" });
   };
   for (const a of course.areas) if (a.kind === "bunker" || a.kind === "water") add(a.kind === "bunker" ? "Bunker" : "Water", a.poly);
   for (const s of course.streams) { // where a stream crosses the hole
