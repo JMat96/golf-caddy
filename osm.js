@@ -59,10 +59,7 @@ export function parseCourse(els, c) {
     const kind = KIND[t.golf] || (t.natural === "water" ? "water" : t.natural || t.landuse === "forest" ? "wood" : null);
     if (kind) for (const poly of rings(e, xy)) if (poly.length > 2) areas.push({ kind, poly, box: boxOf(poly) });
   }
-  // Leave out next door's course: keep only things within 60 yards of this one
-  if (boundary) { const b = boxOf(boundary), near = (x) => x[2] > b[0] - 60 && x[0] < b[2] + 60 && x[3] > b[1] - 60 && x[1] < b[3] + 60;
-    const mine = areas.filter((a) => near(a.box) && (["wood", "water"].includes(a.kind) || a.poly.some((p) => inside(p, boundary)))); areas.length = 0; areas.push(...mine);
-    const wet = streams.filter((s) => near(boxOf(s))); streams.length = 0; streams.push(...wet); }
+  const kept = onlyThisCourse({ areas, streams, boundary }); areas.length = 0; areas.push(...kept.areas); streams.length = 0; streams.push(...kept.streams);
   const greens = areas.filter((a) => a.kind === "green"), holes = [];
   for (const { t, line } of lines) {
     if (boundary && !inside(line[line.length - 1], boundary)) continue; // next door's course
@@ -79,6 +76,36 @@ export function parseCourse(els, c) {
 export function blankCourse(name, lat, lon) {
   return finish({ id: "own-" + Date.now(), name, origin: { lat, lon }, holes: [], areas: [], streams: [], boundary: null, corridor: 35 });
 }
+// Leaves out next door's course: keeps only things within 60 yards of this one
+function onlyThisCourse({ areas, streams, boundary }) {
+  if (!boundary) return { areas: [...areas], streams: [...streams] };
+  const b = boxOf(boundary), near = (x) => x[2] > b[0] - 60 && x[0] < b[2] + 60 && x[3] > b[1] - 60 && x[1] < b[3] + 60;
+  return { areas: areas.filter((a) => near(a.box) && (["wood", "water"].includes(a.kind) || a.poly.some((p) => inside(p, boundary)))), streams: streams.filter((s) => near(boxOf(s))) };
+}
+
+// ---------- Courses as short text, so one can be built into the app ----------
+// One line per shape: a letter for its kind, then x,y pairs in yards from the course centre.
+const LETTER = { green: "g", tee: "t", fairway: "f", bunker: "b", water: "w", wood: "o" };
+// Drops points that barely change a shape's outline
+function simplify(p, tol) {
+  if (p.length < 3) return p;
+  let far = 0, at = 0; const [a, b] = [p[0], p[p.length - 1]], len = dist(a, b);
+  for (let i = 1; i < p.length - 1; i++) { const d = len < 0.01 ? dist(a, p[i]) : Math.abs((b[0] - a[0]) * (a[1] - p[i][1]) - (a[0] - p[i][0]) * (b[1] - a[1])) / len; if (d > far) { far = d; at = i; } }
+  return far <= tol ? [a, b] : [...simplify(p.slice(0, at + 1), tol).slice(0, -1), ...simplify(p.slice(at), tol)];
+}
+export function toText(c) {
+  const k = onlyThisCourse(c), out = (letter, p, tol) => letter + simplify(p, tol).map((q) => q.map(Math.round).join(",")).join(" ");
+  return [c.boundary && out("x", c.boundary, 2), ...k.areas.map((a) => out(LETTER[a.kind], a.poly, a.kind === "wood" ? 5 : a.kind === "fairway" ? 1.5 : 1)), ...k.streams.map((s) => out("s", s, 2))].filter(Boolean).join("|");
+}
+export function fromText(text, { id, name, lat, lon }) {
+  const course = { id, name, origin: { lat, lon }, holes: [], areas: [], streams: [], boundary: null, corridor: 35 };
+  for (const line of text.trim().split("|")) {
+    const pts = line.trim().slice(1).split(" ").map((p) => p.split(",").map(Number)), l = line.trim()[0], kind = Object.keys(LETTER).find((k) => LETTER[k] === l);
+    if (l === "x") course.boundary = pts; else if (l === "s") course.streams.push(pts); else if (kind) course.areas.push({ kind, poly: pts, box: boxOf(pts) });
+  }
+  return finish(course);
+}
+
 // ---------- Poulton Park ----------
 // OpenStreetMap has its greens, tees and fairways but no hole numbers, so the order is set here.
 // Each line runs from the tee, through the fairway, to the green. They were matched up by

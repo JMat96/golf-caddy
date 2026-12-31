@@ -1,6 +1,6 @@
 // app.js: the screens. The golf maths is in core.js, map drawing in map.js.
 import * as C from "./core.js";
-import { findCourses, downloadCourse, blankCourse, parseCourse, addKnownHoles } from "./osm.js";
+import { findCourses, downloadCourse, blankCourse, parseCourse, addKnownHoles, toText } from "./osm.js";
 import { DEMO, demoElements } from "./demo.js";
 import { HoleMap } from "./map.js";
 
@@ -391,18 +391,12 @@ Object.assign(actions, {
   course: (d) => openCourse(d.id),
   delcourse: (d, b) => { if (db.round?.courseId === d.id) return toast("You're playing this one. End the round first."); if (b.dataset.sure) { delete db.courses[d.id]; save("courses"); sheet.close(); render(); } else { b.dataset.sure = 1; b.textContent = "Tap again to delete"; } },
 });
-// A short text list of what's mapped and where, to copy into a chat when something looks wrong
-function mapData(c) {
-  const at = (p) => { const q = C.toLatLon(p, c.origin); return `${q.lat.toFixed(5)},${q.lon.toFixed(5)}`; };
-  const list = c.areas.filter((x) => x.kind !== "wood").map((x) => `${x.kind} ${x.kind === "fairway" ? x.poly.filter((_, i) => i % Math.ceil(x.poly.length / 10) === 0).map(at).join(" ") : at(C.centre(x.poly))}`);
-  return [`centre ${at([0, 0])}`, ...list, ...c.streams.map((s) => `stream ${at(s[0])} ${at(s[Math.floor(s.length / 2)])} ${at(s[s.length - 1])}`)].join(" | ");
-}
 function openCourse(id) {
   const c = db.courses[id];
   openSheet(`<div class="row"><h1>${esc(c.name)}</h1><button class="fix" data-act="close">Close</button></div><p class="soft">Check this against the scorecard. OB is how many yards left or right of the hole's line it starts. Leave it blank if there isn't any.</p>
     <table id="card"><tr><th>Hole</th><th>Par</th><th>Yards</th><th>SI</th><th>OB left</th><th>OB right</th><th></th></tr>${c.holes.map((h, i) => `<tr><td><b>${h.n}</b></td>${["par", "yards", "si", "obLeft", "obRight"].map((k) => `<td><input type="number" inputmode="numeric" data-i="${i}" data-k="${k}" value="${h[k] ?? ""}" aria-label="Hole ${h.n} ${k}"></td>`).join("")}<td><button data-act="setup" data-id="${esc(id)}" data-n="${i}" style="padding:0 6px;font-size:14px;${h.line ? "" : "border-color:var(--red);color:var(--red)"}">Map</button></td></tr>`).join("")}</table>
     <label class="count" style="grid-template-columns:1fr 110px"><span><b>Trees start</b><br><small>Yards from the hole's line, where trees aren't on the map</small></span><input type="number" id="corr" value="${c.corridor}"></label>
-    <details><summary>Map data, for fixing problems</summary><p class="soft" style="overflow-wrap:anywhere">${esc(mapData(c))}</p></details>
+    <details><summary>Map data, for fixing problems</summary><p class="soft" style="overflow-wrap:anywhere">${esc(`centre ${c.origin.lat},${c.origin.lon}, id ${c.id} |${toText(c)}`)}</p></details>
     <p><button class="danger" data-act="delcourse" data-id="${esc(id)}">Delete course</button></p>`);
   $("#card").onchange = (e) => { const { i, k } = e.target.dataset, v = +e.target.value || null; if (k === "par" && !(v >= 3 && v <= 6)) { e.target.value = c.holes[i].par; return toast("Par needs to be 3 to 6."); } c.holes[i][k] = v; save("courses"); const r = db.round; if (r?.courseId === id && k === "par") { r.holes[i].par = v; save("round"); } };
   $("#corr").onchange = (e) => { c.corridor = Math.max(15, +e.target.value || 35); save("courses"); };

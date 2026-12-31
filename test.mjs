@@ -1,7 +1,7 @@
 // Run with: node test.mjs
 import assert from "node:assert";
 import * as c from "./core.js";
-import { parseCourse, isPoulton } from "./osm.js";
+import { parseCourse, isPoulton, toText, fromText } from "./osm.js";
 import { DEMO, demoElements } from "./demo.js";
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: got ${a}, wanted ${b}`);
 const o = { lat: 53.4, lon: -2.6 };
@@ -58,4 +58,5 @@ assert(isPoulton(pp) && !isPoulton(course)); assert.equal(pp.corridor, 25); asse
 assert(pp.holes.every((h) => h.line && h.green), "all 18 holes have a line and a green"); assert.equal(pp.holes.reduce((s, h) => s + h.par, 0), 69);
 assert.equal(new Set(pp.holes.slice(0, 9).map((h) => h.green)).size, 9, "nine different greens");
 console.log("Poulton map v card:", pp.holes.map((h) => `${h.n}: ${Math.round(c.lineLength(h.line))}/${h.yards}`).join("  "));
+const again = fromText(toText(pp), { id: pp.id, name: "x", lat: 53.4219, lon: -2.55785 }); assert.equal(again.areas.length, 9); assert(again.boundary && again.holes.every((h) => h.green)); near(c.dist(c.pin(again.holes[6]), c.pin(pp.holes[6])), 0, 1.5, "text round trip");
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");
