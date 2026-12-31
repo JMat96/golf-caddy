@@ -75,6 +75,12 @@ assert.equal(c.courseHandicap(11.9, yellow), 12); assert.equal(c.courseHandicap(
 assert.deepEqual([c.shotsOn(12, 12), c.shotsOn(13, 12), c.shotsOn(1, 20), c.shotsOn(3, 20), c.shotsOn(18, -2), c.shotsOn(16, -2)], [1, 0, 2, 1, -1, 0]);
 const played = yellow.par.map((par, i) => ({ n: i + 1, par, si: yellow.si[i], score: par + 1 })); // 87
 assert.equal(c.total(played.map((h) => c.points(h, 12))), 30); near(c.differential(played, yellow, 12), (113 / 127) * (87 - 67.6), 0.06, "differential");
-near(c.differential(played.map((h) => (h.n === 1 ? { ...h, score: 12 } : h)), yellow, 12), (113 / 127) * (88 - 67.6), 0.06, "a 12 counts as net double bogey"); assert.equal(c.differential(played.slice(0, 9), yellow, 12), null);
+near(c.differential(played.map((h) => (h.n === 1 ? { ...h, score: 12 } : h)), yellow, 12), (113 / 127) * (88 - 67.6), 0.06, "a 12 counts as net double bogey"); assert.equal(c.differential(played.slice(0, 10), yellow, 12), null); assert.equal(c.differential(played, red, 12), null, "ladies' ratings aren't used");
+const flat = { rating: 72, slope: 113, par: Array(18).fill(4) }; near(c.differential(Array.from({ length: 9 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1, score: i < 7 ? 5 : 4 })), flat, 14, 14), 7 + 8.48, 0.06, "nine holes");
+near(c.differential(played.slice(0, 9), yellow, 12, 11.9), (113 / 127) * (43 - (67.6 * 34) / 69) + 7.388, 0.06, "front nine at Poulton");
+assert.equal(c.handicapIndex([15, 16]), null); assert.equal(c.handicapIndex([40.7, 42.4, 36.1]).index, 34.1, "the rule book's own example"); assert.equal(c.handicapIndex([10, 12, 14, 16, 18, 20]).index, 10); assert.equal(c.handicapIndex(Array.from({ length: 25 }, (_, i) => 20 - i * 0.5)).index, 12.3, "best 8 of the newest 20");
+const S = c.stats([{ par: 4, score: 4, putts: 2, shots: [{ lie: "tee" }, { lie: "fairway", d: 120 }] }, { par: 4, score: 5, putts: 1, shots: [{ lie: "tee", pen: 1 }, { lie: "rough", d: 150 }, { lie: "sand", d: 15 }] }, { par: 3, score: 3, putts: 1, shots: [] }, { par: 5, score: 8, putts: 3, shots: [] }, { par: 4, score: 6, putts: null, shots: [] }]);
+assert.deepEqual([S.fairways.made, S.fairways.of, S.greens.made, S.greens.of, S.saves.made, S.saves.of, S.sand.made, S.sand.of, S.threePutts, S.over, S.pens], [1, 2, 1, 4, 1, 3, 1, 1, 1, 6, 0.5]);
+assert.deepEqual(S.spread.map((x) => x.n), [0, 2, 1, 2]);
 const older = fromText(POULTON_SHAPES, POULTON_MAP); delete older.tees; older.holes[7].par = 5; older.holes[0].obLeft = 7; assert(upgradePoulton(older) && !upgradePoulton(older)); assert.equal(older.holes[7].par, 4); assert.equal(older.holes[0].obLeft, 7, "keeps what was typed in");
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");

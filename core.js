@@ -285,9 +285,46 @@ export const courseHandicap = (index, t) => Math.round((index * t.slope) / 113 +
 // Shots you get on one hole. Minus means a plus handicapper gives one back.
 export function shotsOn(si, hcp) { if (!si || hcp == null) return 0; return hcp >= 0 ? Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0) : -(Math.floor(-hcp / 18) + (si > 18 - (-hcp % 18) ? 1 : 0)); }
 export const points = (h, hcp) => Math.max(0, 2 + h.par + shotsOn(h.si, hcp) - h.score);
-// What the round counts as towards a handicap, before any weather adjustment. Each hole is capped at net double bogey.
-export function differential(holes, t, hcp) {
-  if (!rated(t) || holes.length !== 18 || holes.some((h) => !h.score || !h.si)) return null;
+// What a round counts as towards a handicap, before any weather adjustment. Each hole is capped at
+// net double bogey. Nine holes add an expected score for the other nine, as the rules do. The
+// governing bodies don't publish that formula: 0.52 x index + 1.2 is the widely used approximation.
+// Clubs have separate nine-hole ratings, so splitting the 18-hole one by par is approximate too.
+export function differential(holes, t, hcp, index = hcp) {
+  if (!rated(t) || t.ladies || holes.some((h) => !h.score || !h.si)) return null;
+  const ns = holes.map((h) => h.n), nine = ns.length === 9 && (ns.every((n) => n <= 9) || ns.every((n) => n >= 10));
+  if (new Set(ns).size !== ns.length || (ns.length !== 18 && !nine)) return null;
   const gross = total(holes.map((h) => Math.min(h.score, h.par + 2 + shotsOn(h.si, hcp))));
-  return Math.round(((113 / t.slope) * (gross - t.rating)) * 10) / 10;
+  const rating = nine ? (t.rating * total(ns.map((n) => t.par[n - 1]))) / total(t.par) : t.rating;
+  return Math.round(((113 / t.slope) * (gross - rating) + (nine ? 0.52 * index + 1.2 : 0)) * 10) / 10;
+}
+// Handicap Index from score differentials, newest first (Rules of Handicapping 5.2)
+export function handicapIndex(diffs) {
+  const d = diffs.slice(0, 20), n = d.length; if (n < 3) return null;
+  const use = n >= 20 ? 8 : n === 19 ? 7 : n >= 17 ? 6 : n >= 15 ? 5 : n >= 12 ? 4 : n >= 9 ? 3 : n >= 6 ? 2 : 1, off = { 3: 2, 4: 1, 6: 1 }[n] || 0;
+  return { index: Math.min(54, Math.round((total([...d].sort((a, b) => a - b).slice(0, use)) / use - off) * 10) / 10), use, of: n };
+}
+
+// ---------- Stats ----------
+const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+// Whole hole entered: shots, penalties and putts add up to the score
+export const complete = (h) => !!h.shots?.length && h.putts != null && h.shots.length + sum(h.shots, (s) => s.pen || 0) + h.putts === h.score;
+export function stats(holes) {
+  const hs = holes.filter((h) => h.score), withPutts = hs.filter((h) => h.putts != null), onIn2 = (h) => h.score - h.putts <= h.par - 2;
+  const greens = withPutts.filter(onIn2), missed = withPutts.filter((h) => !onIn2(h));
+  const drives = hs.filter((h) => h.par > 3 && complete(h)), hit = (h) => !h.shots[0].pen && (!h.shots[1] || h.shots[1].lie === "fairway");
+  const sand = hs.filter((h) => complete(h) && h.shots.some((s) => s.lie === "sand" && s.d <= 50)), tracked = hs.filter(complete);
+  const rate = (a, of) => ({ made: a.length, of: of.length, pct: of.length ? (100 * a.length) / of.length : null });
+  return {
+    n: hs.length, over: sum(hs, (h) => h.score - h.par), byPar: [3, 4, 5].map((p) => { const x = hs.filter((h) => h.par === p); return { par: p, n: x.length, avg: x.length ? sum(x, (h) => h.score) / x.length : null }; }),
+    spread: [["Birdie or better", (o) => o < 0], ["Par", (o) => o === 0], ["Bogey", (o) => o === 1], ["Double or worse", (o) => o > 1]].map(([name, f]) => ({ name, n: hs.filter((h) => f(h.score - h.par)).length })),
+    fairways: rate(drives.filter(hit), drives), greens: rate(greens, withPutts), saves: rate(missed.filter((h) => h.score <= h.par), missed),
+    sand: rate(sand.filter((h) => { const i = h.shots.findIndex((s) => s.lie === "sand" && s.d <= 50); return sum(h.shots.slice(i), (s) => 1 + (s.pen || 0)) + h.putts <= 2; }), sand),
+    putts: withPutts.length ? sum(withPutts, (h) => h.putts) / withPutts.length : null, puttsOnGreen: greens.length ? sum(greens, (h) => h.putts) / greens.length : null,
+    threePutts: withPutts.filter((h) => h.putts > 2).length, puttHoles: withPutts.length, pens: tracked.length ? sum(tracked, (h) => sum(h.shots, (s) => s.pen || 0)) / tracked.length : null, tracked: tracked.length,
+  };
+}
+// How each hole on a course has played, hardest first
+export function byHole(rounds) {
+  const at = {}; for (const r of rounds) for (const h of r.holes) if (h.score) (at[h.n] ||= []).push(h);
+  return Object.entries(at).map(([n, x]) => ({ n: +n, played: x.length, over: sum(x, (h) => h.score - h.par) / x.length, best: Math.min(...x.map((h) => h.score)), doubles: x.filter((h) => h.score >= h.par + 2).length })).sort((a, b) => b.over - a.over || a.n - b.n);
 }

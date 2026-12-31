@@ -26,7 +26,7 @@ function tidySaved() {
   }
 }
 // What a round needs to remember about the tees, even if the course is changed later
-function teeInfo(c) { const t = c.tees?.[c.tee]; return t ? { name: t.name, rating: t.rating, slope: t.slope, par: t.par, ladies: !!t.ladies, gets: C.rated(t) ? C.courseHandicap(db.set.hcp, t) : null } : null; }
+function teeInfo(c, i = c.tee) { const t = c.tees?.[i]; return t ? { name: t.name, rating: t.rating, slope: t.slope, par: t.par, ladies: !!t.ladies, gets: C.rated(t) ? C.courseHandicap(db.set.hcp, t) : null } : null; }
 
 // ---------- Small helpers ----------
 const $ = (s, root = document) => root.querySelector(s);
@@ -36,14 +36,14 @@ const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1
 const LIES = { tee: "Tee", fairway: "Fairway", rough: "Rough", sand: "Bunker", deep: "Thick rough", trees: "Trees" };
 const view = $("#view"), sheet = $("#sheet");
 let tab = "play", toastTimer;
-function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 3500); }
+function toast(t) { const el = $("#toast"); el.textContent = t; el.popover = "manual"; if (el.showPopover) { if (el.matches(":popover-open")) el.hidePopover(); el.showPopover(); } /* in front of an open sheet */ el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 3500); }
 const actions = {}; // every button says what it does with data-act="name"
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) actions[b.dataset.act]?.(b.dataset, b); });
 $("#tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } });
 function render() {
   document.querySelectorAll("#tabs button").forEach((b) => (b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   play.map?.destroy(); play.map = null;
-  ({ play: drawPlay, rounds: drawRounds, bag: drawBag, courses: drawCourses })[tab]();
+  ({ play: drawPlay, rounds: drawRounds, stats: drawStats, bag: drawBag, courses: drawCourses })[tab]();
   view.scrollTop = 0;
 }
 
@@ -250,7 +250,7 @@ Object.assign(actions, {
     const n = db.round.holes.filter((x) => x.score).length;
     openSheet(`<h1>End this round?</h1><p>${n ? `${n} hole${n > 1 ? "s" : ""} scored. It'll move to Rounds.` : "No holes scored, so there's nothing to save."}</p><div class="row">${n ? `<button class="go" data-act="saveround">Save round</button>` : ""}<button class="danger" data-act="binround">Delete it</button></div><p><button data-act="close" style="width:100%">Keep playing</button></p>`);
   },
-  saveround: () => { const r = db.round; r.holes = r.holes.filter((x) => x.score); db.rounds.unshift(r); if (!save("rounds")) { db.rounds.shift(); return; } db.round = null; save("round"); stopGps(); lock?.release?.(); sheet.close(); tab = "rounds"; render(); openRound(0); },
+  saveround: () => { const r = db.round; r.holes = r.holes.filter((x) => x.score); db.rounds.unshift(r); if (!save("rounds")) { db.rounds.shift(); return; } sortRounds(); db.round = null; save("round"); stopGps(); lock?.release?.(); sheet.close(); tab = "rounds"; render(); openRound(db.rounds.indexOf(r)); },
   binround: () => { db.round = null; save("round"); stopGps(); lock?.release?.(); sheet.close(); render(); },
   close: () => sheet.close(),
 });
@@ -273,7 +273,7 @@ function drawTees() {
 // Points and handicap score under a scorecard
 function cardSummary(r, holes) {
   const t = r.tee; if (!t || t.gets == null || !holes.length) return "";
-  const diff = C.differential(holes, t, t.gets);
+  const diff = C.differential(holes, t, t.gets, r.hcp);
   return `<p><b>${C.total(holes.map((h) => C.points(h, t.gets)))} points</b> from ${holes.length} hole${holes.length > 1 ? "s" : ""}, off ${t.gets}, ${esc(t.name)} tees.${diff != null ? ` It counts as about <b>${diff.toFixed(1)}</b> towards your handicap.` : ""}</p>`;
 }
 actions.tee = (d) => {
@@ -339,12 +339,12 @@ Object.assign(actions, {
 // ======================== ROUNDS ========================
 const totals = (r) => ({ n: r.holes.length, score: r.holes.reduce((s, h) => s + h.score, 0), over: r.holes.reduce((s, h) => s + h.score - h.par, 0) });
 // A plain line graph. points: numbers; labels: text under some of them
-function lineChart(points, labels, name) {
-  const W = 360, H = 190, hi = Math.max(1, ...points), lo = Math.min(0, ...points), x = (i) => 34 + (points.length < 2 ? 150 : (i * (W - 70)) / (points.length - 1)), y = (v) => 156 - ((v - lo) * 136) / (hi - lo || 1);
-  const step = hi - lo > 14 ? 5 : hi - lo > 6 ? 2 : 1; let g = "";
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) g += `<path d="M34 ${y(v)}H${W - 30}" stroke="#d5ddd8"/><text x="28" y="${y(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v}</text>`;
+function lineChart(points, labels, name, { sign = true, zero = true } = {}) {
+  const W = 360, H = 190, hi = Math.max(zero ? 1 : Math.min(...points) + 1, ...points), lo = zero ? Math.min(0, ...points) : Math.floor(Math.min(...points)), x = (i) => 34 + (points.length < 2 ? 150 : (i * (W - 70)) / (points.length - 1)), y = (v) => 156 - ((v - lo) * 136) / (hi - lo || 1);
+  const step = hi - lo > 50 ? 20 : hi - lo > 25 ? 10 : hi - lo > 14 ? 5 : hi - lo > 6 ? 2 : 1; let g = "";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) g += `<path d="M34 ${y(v)}H${W - 30}" stroke="#d5ddd8"/><text x="28" y="${y(v) + 4}" text-anchor="end">${sign && v > 0 ? "+" : ""}${v}</text>`;
   const every = Math.ceil(labels.length / 6), last = points.length - 1;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${name}">${g}<path d="M${points.map((p, i) => x(i) + " " + y(p)).join("L")}" fill="none" stroke="#10382a" stroke-width="3" stroke-linejoin="round"/>${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p)}" r="3.5" fill="#10382a"/>`).join("")}${labels.map((l, i) => (i % every === 0 ? `<text x="${x(i)}" y="180" text-anchor="middle">${esc(l)}</text>` : "")).join("")}<text x="${x(last) + 7}" y="${y(points[last]) + 4}" style="font-weight:700;fill:#10201a">${points[last] > 0 ? "+" : ""}${+points[last].toFixed(1)}</text></svg>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${name}">${g}<path d="M${points.map((p, i) => x(i) + " " + y(p)).join("L")}" fill="none" stroke="#10382a" stroke-width="3" stroke-linejoin="round"/>${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p)}" r="3.5" fill="#10382a"/>`).join("")}${labels.map((l, i) => (i % every === 0 ? `<text x="${x(i)}" y="180" text-anchor="middle">${esc(l)}</text>` : "")).join("")}<text x="${x(last) + 7}" y="${y(points[last]) + 4}" style="font-weight:700;fill:#10201a">${sign && points[last] > 0 ? "+" : ""}${+points[last].toFixed(1)}</text></svg>`;
 }
 const shortDate = (d) => { const [, m, day] = d.split("-"); return `${+day}/${+m}`; };
 function tally(items) { const t = {}; items.forEach((x) => (t[x] = (t[x] || 0) + 1)); return Object.entries(t).sort((a, b) => b[1] - a[1]); }
@@ -357,19 +357,99 @@ function gainsHtml({ sum, n }, holes, per) {
 }
 function drawRounds() {
   const rs = db.rounds;
-  if (!rs.length) { view.innerHTML = `<div class="page"><h1>Rounds</h1><p>Your rounds will show up here, with what caused your doubles and where you gain and lose shots.</p></div>`; return; }
-  const all = rs.flatMap((r) => r.holes), dbl = all.filter((h) => h.score >= h.par + 2), causes = tally(dbl.map((h) => h.cause).filter(Boolean)), no = dbl.filter((h) => h.again === "no").length, yes = dbl.filter((h) => h.again === "yes").length;
-  const per9 = [...rs].reverse().slice(-12), cost = dbl.reduce((s, h) => s + h.score - h.par - 1, 0);
-  view.innerHTML = `<div class="page"><h1>Rounds</h1><div class="list">${rs.map((r, i) => { const t = totals(r); return `<button data-act="round" data-i="${i}"><span>${esc(r.course)}<br><small>${shortDate(r.date)}, ${t.n} holes</small></span><b class="num" style="font-size:28px">${t.score} <small>${plus(t.over)}</small></b></button>`; }).join("")}</div>
-    ${rs.length > 1 ? `<h2>Shots over par per 9 holes</h2>${lineChart(per9.map((r) => { const t = totals(r); return (t.over / t.n) * 9; }), per9.map((r) => shortDate(r.date)), "Line graph of shots over par per nine holes, by round")}` : ""}
-    <h2>Doubles or worse</h2>${dbl.length ? `<p>${dbl.length} in ${all.length} holes. Making bogey on each would have saved ${cost} shot${cost === 1 ? "" : "s"}.</p><div class="list">${causes.map(([c, n]) => `<div><span>${esc(c)}</span><b class="num" style="font-size:24px">${n}</b></div>`).join("")}</div>${yes + no ? `<p>${no} bad choice${no === 1 ? "" : "s"}, ${yes} bad swing${yes === 1 ? "" : "s"}.</p>` : ""}` : "<p>None yet. Long may it last.</p>"}
-    <h2>Strokes gained</h2>${gainsHtml(gains(rs), all.length, true)}</div>`;
+  view.innerHTML = `<div class="page"><h1>Rounds</h1>${rs.length ? "" : `<p>Your rounds will show up here. You can add ones you've already played too, so your stats and handicap start with some history.</p>`}<p><button data-act="past" style="width:100%">Add a past round</button></p><div class="list">${rs.map((r, i) => { const t = totals(r); return `<button data-act="round" data-i="${i}"><span>${esc(r.course)}<br><small>${shortDate(r.date)}, ${t.n} holes</small></span><b class="num" style="font-size:28px">${t.score} <small>${plus(t.over)}</small></b></button>`; }).join("")}</div></div>`;
 }
+const sortRounds = () => db.rounds.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+const today = () => new Date().toLocaleDateString("en-CA");
+// ---------- Adding a round after the event ----------
+let past = null;
+actions.past = () => {
+  const cs = Object.values(db.courses); if (!cs.length) return toast("Add a course first.");
+  past = { id: cs.some((c) => c.id === db.set.courseId) ? db.set.courseId : cs[0].id, from: 0, to: 18, date: today(), v: {} }; past.tee = db.courses[past.id].tee; drawPast();
+};
+function drawPast() {
+  const c = db.courses[past.id], t = c.tees?.[past.tee], top = sheet.scrollTop;
+  openSheet(`<div class="row"><h1>Past round</h1><button class="fix" data-act="close">Close</button></div>
+    <p><label>Course<br><select id="pc" style="width:100%">${Object.values(db.courses).map((x) => `<option value="${esc(x.id)}" ${x.id === past.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label></p><p><label>Date<br><input type="date" id="pd" value="${past.date}" max="${today()}" style="width:100%"></label></p>
+    ${c.tees ? `<div class="chips">${c.tees.map((x, i) => `<button data-act="ptee" data-i="${i}" aria-pressed="${i === past.tee}">${esc(x.name)}</button>`).join("")}</div>` : ""}<div class="chips">${[[0, 18, "All 18"], [0, 9, "1 to 9"], [9, 18, "10 to 18"]].map(([a, b, n]) => `<button data-act="pholes" data-a="${a}" data-b="${b}" aria-pressed="${past.from === a && past.to === b}">${n}</button>`).join("")}</div>
+    <table id="pt"><tr><th>Hole</th><th>Par</th><th>Score</th><th>Putts</th></tr>${c.holes.slice(past.from, past.to).map((h, j) => { const i = past.from + j, v = past.v[i] || {}; return `<tr><td><b>${h.n}</b></td><td>${t?.par[i] ?? h.par}</td>${["score", "putts"].map((k) => `<td><input type="number" inputmode="numeric" min="0" max="20" data-i="${i}" data-k="${k}" value="${v[k] ?? ""}" aria-label="Hole ${h.n} ${k}"></td>`).join("")}</tr>`; }).join("")}</table>
+    <p class="soft">Leave putts blank if you don't remember. You can add shots to a hole afterwards.</p><p><button class="go" data-act="savepast" style="width:100%">Save round</button></p>`);
+  sheet.scrollTop = top;
+  $("#pc").onchange = (e) => { past.id = e.target.value; past.tee = db.courses[past.id].tee; drawPast(); };
+  $("#pd").onchange = (e) => (past.date = e.target.value);
+  $("#pt").onchange = (e) => { const { i, k } = e.target.dataset, v = e.target.value === "" ? null : Math.round(+e.target.value); (past.v[i] ||= {})[k] = v != null && v >= (k === "score" ? 1 : 0) && v <= 20 ? v : null; e.target.value = past.v[i][k] ?? ""; };
+}
+Object.assign(actions, {
+  ptee: (d) => { past.tee = +d.i; drawPast(); }, pholes: (d) => { past.from = +d.a; past.to = +d.b; drawPast(); },
+  savepast: () => {
+    const c = db.courses[past.id], t = c.tees?.[past.tee], holes = [], mon = +past.date.slice(5, 7);
+    if (!past.date || past.date > today()) return toast("Pick the day you played.");
+    for (let i = past.from; i < past.to; i++) {
+      const v = past.v[i]; if (!v?.score) continue;
+      if (v.putts != null && v.putts >= v.score) return toast(`Hole ${i + 1} needs more shots than putts.`);
+      holes.push({ n: i + 1, par: t?.par[i] ?? c.holes[i].par, si: (t ? t.si[i] : c.holes[i].si) || null, on: true, score: v.score, putts: v.putts ?? null, firstPutt: null, shots: [], cause: null, again: null, plan: null });
+    }
+    if (!holes.length) return toast("Put in at least one score.");
+    const round = { id: Date.now(), date: past.date, courseId: c.id, course: c.name, tee: teeInfo(c, past.tee), hcp: db.set.hcp, winter: mon < 4 || mon > 10, comp: false, past: true, at: 0, holes };
+    db.rounds.push(round); sortRounds(); if (!save("rounds")) { db.rounds.splice(db.rounds.indexOf(round), 1); return; }
+    past = null; sheet.close(); drawRounds(); openRound(db.rounds.indexOf(round));
+  },
+});
+
+// ======================== STATS ========================
+const realRounds = () => db.rounds.filter((r) => r.courseId !== "way-1"); // the made-up demo course never counts
+const diffOf = (r) => C.differential(r.holes, r.tee, r.tee?.gets, r.hcp);
+// Every score that counts, newest first: rounds in the app, then any typed in from before
+const record = () => [...realRounds().map((r) => ({ r, d: diffOf(r) })).filter((x) => x.d != null), ...(db.set.earlier || []).map((d) => ({ d }))];
+let range = 20, trend = "over";
+const TRENDS = {
+  over: ["Over par", "Shots over par per nine holes", (s) => (s.over / s.n) * 9], greens: ["Greens", "Greens hit in regulation, percent", (s) => s.greens.pct], fairways: ["Fairways", "Fairways hit, percent", (s) => s.fairways.pct],
+  putts: ["Putts", "Putts per nine holes", (s) => (s.putts == null ? null : s.putts * 9)], saves: ["Par saves", "Pars saved after missing the green, percent", (s) => s.saves.pct],
+};
+const share = (x) => (x.of ? `${Math.round(x.pct)}%` : "–"), outOf = (x) => (x.of ? `${x.made} of ${x.of}` : ""), many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const tile = (v, name, small = "") => `<div><span class="num">${v}</span><br><span class="soft">${name}${small ? `<br>${small}` : ""}</span></div>`;
+function handicapHtml() {
+  const rec = record(), now = C.handicapIndex(rec.map((x) => x.d)), mine = +db.set.hcp, steps = [];
+  for (let k = rec.length; k-- > 0; ) if (rec[k].r) { const x = C.handicapIndex(rec.slice(k).map((y) => y.d)); if (x) steps.push([x.index, shortDate(rec[k].r.date)]); }
+  const line = steps.slice(-12);
+  return `<h2 style="margin-top:14px">Handicap</h2><div class="key">${tile(now ? now.index.toFixed(1) : "–", "Worked out here", now ? `Best ${now.use} of ${many(now.of, "score")}` : `Needs 3 scores, you have ${rec.length}`)}${tile(mine.toFixed(1), "The app is using", "Change it in Bag")}</div>
+    ${line.length > 1 ? lineChart(line.map((x) => x[0]), line.map((x) => x[1]), "Line graph of your worked-out handicap after each round", { sign: false, zero: false }) : ""}
+    ${now && now.index !== mine ? `<p><button data-act="usehcp" data-v="${now.index}" style="width:100%">Use ${now.index.toFixed(1)} in the app</button></p>` : ""}<p><button data-act="earlier" style="width:100%">${db.set.earlier?.length ? `Earlier scores (${db.set.earlier.length})` : "Add your earlier handicap scores"}</button></p>
+    <details><summary>How this is worked out</summary><p class="soft">It uses full nines and 18s from tees with a rating and slope: your best 8 of the last 20 scores, or fewer while you build up. It leaves out the daily weather adjustment and the limits on how fast a handicap can rise. Nine-hole scores use an approximation. Your official handicap is on the England Golf app, and only rounds you register before teeing off count towards it. A round with live club advice can't be one of them.</p></details>`;
+}
+function drawStats() {
+  const all = realRounds(), rs = all.slice(0, range), holes = rs.flatMap((r) => r.holes), s = C.stats(holes), dbl = holes.filter((h) => h.score >= h.par + 2);
+  if (!all.length) { view.innerHTML = `<div class="page"><h1>Stats</h1><p>Play a round, or add a past one under Rounds, and this fills in.</p>${handicapHtml()}</div>`; return; }
+  const causes = tally(dbl.map((h) => h.cause).filter(Boolean)), no = dbl.filter((h) => h.again === "no").length, yes = dbl.filter((h) => h.again === "yes").length, cost = dbl.reduce((t, h) => t + h.score - h.par - 1, 0);
+  const T = TRENDS[trend], pts = [...rs].reverse().map((r) => [T[2](C.stats(r.holes)), shortDate(r.date)]).filter((x) => x[0] != null).slice(-20);
+  const main = tally(rs.map((r) => r.courseId))[0][0], here = rs.filter((r) => r.courseId === main), hard = C.byHole(here), signedAvg = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1);
+  const holeTable = (x) => `<table><tr><th>Hole</th><th>To par</th><th>Best</th><th>Doubles</th><th>Played</th></tr>${x.map((h) => `<tr><td><b>${h.n}</b></td><td>${signedAvg(h.over)}</td><td>${h.best}</td><td>${h.doubles}</td><td>${h.played}</td></tr>`).join("")}</table>`;
+  view.innerHTML = `<div class="page"><h1>Stats</h1>${handicapHtml()}
+    <h2>Your game</h2><div class="chips">${[[5, "Last 5"], [20, "Last 20"], [9999, "All"]].map(([n, t]) => `<button data-act="range" data-n="${n}" aria-pressed="${range === n}">${t}</button>`).join("")}</div><p class="soft">${many(rs.length, "round")}, ${many(s.n, "hole")}</p>
+    <div class="key">${tile(signedAvg((s.over / s.n) * 18), "To par, per 18")}${tile(s.putts == null ? "–" : (s.putts * 18).toFixed(1), "Putts per 18", s.puttHoles ? `${s.threePutts} three-putt${s.threePutts === 1 ? "" : "s"}` : "")}${tile(share(s.fairways), "Fairways hit", outOf(s.fairways) || "Needs your shots logged")}${tile(share(s.greens), "Greens in regulation", outOf(s.greens) || "Needs your putts")}${tile(share(s.saves), "Par saved after missing the green", outOf(s.saves))}${tile(s.pens == null ? "–" : (s.pens * 18).toFixed(1), "Penalties per 18", s.tracked ? `From ${many(s.tracked, "logged hole")}` : "Needs your shots logged")}${s.sand.of ? tile(share(s.sand), "Up and down from sand", outOf(s.sand)) : ""}${s.puttsOnGreen != null ? tile(s.puttsOnGreen.toFixed(2), "Putts when you hit the green") : ""}</div>
+    <h2>Trend</h2><div class="chips">${Object.entries(TRENDS).map(([k, x]) => `<button data-act="trend" data-k="${k}" aria-pressed="${trend === k}">${x[0]}</button>`).join("")}</div><p class="soft">${T[1]}, each round</p>${pts.length > 1 ? lineChart(pts.map((x) => x[0]), pts.map((x) => x[1]), `Line graph: ${T[1]}, by round`, { sign: trend === "over" }) : "<p>Needs two rounds with this recorded.</p>"}
+    <h2>Scoring</h2><table><tr><th></th><th>Average</th><th>Holes</th></tr>${s.byPar.filter((x) => x.n).map((x) => `<tr><td><b>Par ${x.par}s</b></td><td>${x.avg.toFixed(2)}</td><td>${x.n}</td></tr>`).join("")}<tr><th></th><th>Share</th><th>Holes</th></tr>${s.spread.map((x) => `<tr><td><b>${x.name}</b></td><td>${Math.round((100 * x.n) / s.n)}%</td><td>${x.n}</td></tr>`).join("")}</table>
+    <h2>Hole by hole</h2><p class="soft">${esc(here[0].course)}, hardest first</p>${holeTable(hard.slice(0, 5))}${hard.length > 5 ? `<details><summary>Show the rest</summary>${holeTable(hard.slice(5))}</details>` : ""}
+    <h2>Doubles or worse</h2>${dbl.length ? `<p>${dbl.length} in ${holes.length} holes. Making bogey on each would have saved ${many(cost, "shot")}.</p><div class="list">${causes.map(([c, n]) => `<div><span>${esc(c)}</span><b class="num" style="font-size:24px">${n}</b></div>`).join("")}</div>${yes + no ? `<p>${many(no, "bad choice")}, ${many(yes, "bad swing")}.</p>` : ""}` : "<p>None yet. Long may it last.</p>"}
+    <h2>Strokes gained</h2>${gainsHtml(gains(rs), holes.length, true)}</div>`;
+}
+const redrawStats = () => { const t = view.scrollTop; drawStats(); view.scrollTop = t; };
+Object.assign(actions, {
+  range: (d) => { range = +d.n; redrawStats(); }, trend: (d) => { trend = d.k; redrawStats(); },
+  usehcp: (d) => { db.set.hcp = +d.v; save("set"); redrawStats(); toast(`The app now uses ${(+d.v).toFixed(1)}.`); },
+  earlier: () => openSheet(`<div class="row"><h1>Earlier scores</h1><button class="fix" data-act="close">Close</button></div><p>Copy your score differentials from the England Golf app, newest first, with a space between each. They look like 14.2, and they aren't the scores you shot.</p><p><textarea id="diffs" rows="5" style="width:100%" aria-label="Score differentials">${(db.set.earlier || []).join(" ")}</textarea></p><p class="soft">Up to 20. Leave out any round that's already in this app, or it'll count twice.</p><p><button class="go" data-act="saveearlier" style="width:100%">Save</button></p>`),
+  saveearlier: () => {
+    const v = $("#diffs").value.replace(/[−–]/g, "-").split(/[^0-9.+-]+/).filter(Boolean).map(Number);
+    if (v.some((x) => !(x > -10 && x < 80))) return toast("One of those isn't a differential. They look like 14.2."); if (v.length > 20) return toast("That's more than 20. Just use the newest 20.");
+    db.set.earlier = v; save("set"); sheet.close(); drawStats();
+  },
+});
 actions.round = (d) => openRound(+d.i);
 function openRound(i) {
   const r = db.rounds[i], t = totals(r); let run = 0;
   openSheet(`<div class="row"><h1>${esc(r.course)}</h1><button class="fix" data-act="close">Close</button></div><p><b class="num" style="font-size:44px">${t.score}</b> ${plus(t.over)}, ${t.n} holes, ${shortDate(r.date)}</p>
     <div class="holes">${r.holes.map((h, j) => `<button data-act="edhole" data-i="${i}" data-j="${j}" class="${h.score >= h.par + 2 ? "dbl" : h.score < h.par ? "bird" : ""}" aria-label="Hole ${h.n}, scored ${h.score}"><small>${h.n}</small><b>${h.score}</b></button>`).join("")}</div>${cardSummary(r, r.holes)}<p class="soft">Tap a hole to fix it or add its shots.</p>
+    <div class="key">${(() => { const s = C.stats(r.holes), n = (x) => (x.of ? `${x.made}/${x.of}` : "–"); return tile(n(s.fairways), "Fairways") + tile(n(s.greens), "Greens") + tile(s.putts == null ? "–" : Math.round(s.putts * s.puttHoles), "Putts") + tile(n(s.saves), "Pars saved after missing the green"); })()}</div>
     <h2>Shots over par</h2>${lineChart(r.holes.map((h) => (run += h.score - h.par)), r.holes.map((h) => h.n), "Line graph of shots over par after each hole")}
     <h2>Strokes gained</h2>${gainsHtml(gains([r]), t.n)}<p style="margin-top:24px"><button class="danger" data-act="delround" data-i="${i}">Delete round</button></p>`);
 }
@@ -382,7 +462,7 @@ function drawBag() {
   view.innerHTML = `<div class="page"><h1>Bag</h1><p class="soft">Carry is in yards. Miss is where the average shot ends up: minus is left. Spread is how far either side of that most shots finish. It started from your 30 December Trackman session.</p>
     <table><tr><th>Club</th><th>Carry</th><th>Miss</th><th>Spread</th><th>Caddy uses</th></tr>${db.bag.map((b, i) => `<tr><td><b>${esc(b.name)}</b></td>${["carry", "bias", "spread"].map((k) => `<td><input type="number" data-i="${i}" data-k="${k}" value="${b[k]}" aria-label="${esc(b.name)} ${k}"></td>`).join("")}<td>${L.clubs[i].n ? `<b>${Math.round(L.clubs[i].carry)}</b><br><small>${side(L.clubs[i].bias)}</small>` : "–"}</td></tr>`).join("")}</table>
     <p class="soft">Caddy uses blends your numbers with real shots from finished rounds. After about 10 tagged shots with a club, your own results count for more than what's typed in.</p>${L.tagged ? `<p>${shots.filter((s) => C.BAD_STRIKES.includes(s.strike)).length} of ${L.tagged} tagged shots were fat, thin or shanked.</p>` : ""}
-    <h2>Handicap</h2><input type="number" step="0.1" id="hcp" value="${db.set.hcp}" style="width:120px" aria-label="Handicap">
+    <h2>Handicap</h2><input type="number" step="0.1" id="hcp" value="${db.set.hcp}" style="width:120px" aria-label="Handicap"><p class="soft">Used for your shots and the club advice. Stats works one out from your rounds.</p>
     <h2>Shot database</h2><p>${allShots().length} shot${allShots().length === 1 ? "" : "s"} saved. The spreadsheet file has every one, with club, lie, distance, strike, weather and where it finished.</p><button data-act="csv">Save as a spreadsheet</button>
     <h2>Backup</h2><p class="soft">Everything is stored on this phone only, so save a copy now and then.</p><div class="row"><button data-act="backup">Save a copy</button><button data-act="restore">Load a copy</button></div><input type="file" id="file" accept=".json,application/json" hidden></div>`;
   view.querySelectorAll("table input").forEach((el) => (el.onchange = () => { const v = +el.value; if (el.dataset.k !== "bias" && !(v > 0)) { el.value = db.bag[el.dataset.i][el.dataset.k]; return toast("That needs to be above zero."); } db.bag[el.dataset.i][el.dataset.k] = v; save("bag"); }));
@@ -392,7 +472,7 @@ function drawBag() {
       const j = JSON.parse(await e.target.files[0].text());
       if (j.app !== "golf-caddy" || !Array.isArray(j.rounds) || !Array.isArray(j.bag) || typeof j.courses !== "object") throw 0;
       const have = new Set(db.rounds.map((r) => r.id)); // adds missing rounds, never deletes any
-      db.rounds = [...db.rounds, ...j.rounds.filter((r) => !have.has(r.id))].sort((a, b) => b.id - a.id); db.courses = { ...j.courses, ...db.courses }; db.bag = j.bag; tidySaved();
+      db.rounds = [...db.rounds, ...j.rounds.filter((r) => !have.has(r.id))]; sortRounds(); if (!db.set.earlier?.length && Array.isArray(j.earlier)) { db.set.earlier = j.earlier.filter(Number.isFinite); save("set"); } db.courses = { ...j.courses, ...db.courses }; db.bag = j.bag; tidySaved();
       if (save("rounds", "courses", "bag")) { drawBag(); toast("Copy loaded."); }
     } catch { toast("That file isn't a copy from this app."); }
   };
@@ -406,7 +486,7 @@ actions.csv = () => {
 };
 function download(text, name, type) { const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([text], { type })); el.download = name; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 5000); }
 actions.restore = () => $("#file").click();
-actions.backup = () => download(JSON.stringify({ app: "golf-caddy", rounds: db.rounds, courses: db.courses, bag: db.bag }), `golf-caddy-${new Date().toLocaleDateString("en-CA")}.json`, "application/json");
+actions.backup = () => download(JSON.stringify({ app: "golf-caddy", rounds: db.rounds, courses: db.courses, bag: db.bag, earlier: db.set.earlier || [] }), `golf-caddy-${new Date().toLocaleDateString("en-CA")}.json`, "application/json");
 
 // ======================== COURSES ========================
 let found = [];

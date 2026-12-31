@@ -8,6 +8,8 @@ A golf app for Android that runs from a web page and works with no signal. It do
 - **Competition mode**: hides live advice, which Rule 4.3a bans during a round
 - **Doubles tracker**: what caused each one, and whether it was a bad swing or a bad choice
 - **Strokes gained**, from shots logged with one tap or copied in from Shot Scope afterwards
+- **Handicap**: works one out from full nines and 18s (best 8 of the last 20). It's an estimate, not the official one
+- **Stats**: fairways, greens, putts, par saves, penalties, trends and how each hole plays. Past rounds can be added by hand
 
 Rounds are stored only on the phone. Use Bag > Save a copy for backups.
 
