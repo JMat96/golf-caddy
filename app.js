@@ -71,7 +71,7 @@ function drawPlay() {
     ${h.line ? `<div class="yards"><div><span>Front</span><b class="num" id="yf"></b></div><div><b class="num" id="ym"></b><span id="src"></span></div><div><span>Back</span><b class="num" id="yb"></b></div></div>` : ""}</div>
     ${h.line ? `<div class="map"><svg aria-label="Map of hole ${h.n}"></svg><div class="over"><button data-act="sat" aria-pressed="${db.set.sat}">Photo</button><button data-act="recentre">Reset</button><button data-act="plan" id="plan"></button></div><div class="note">${db.set.sat ? "Photo: Esri, Maxar, Earthstar Geographics. " : ""}Map © OpenStreetMap</div></div>
     <div id="last"></div><div class="card" id="caddy"></div>` : `<div class="page" style="flex:1"><h2>This hole isn't on the map yet</h2><p>Place the tee and green on the aerial photo, and you'll get yardages and club advice.</p><button class="go" data-act="setup" data-n="${db.round.at}" data-id="${esc(db.round.courseId)}">Place tee and green</button></div>`}
-    ${h.line && !comp() ? `<div class="cond"><button data-act="wind" id="windb"></button><select id="pinat" aria-label="Pin position">${["front", "middle", "back"].map((v) => `<option value="${v}">Pin ${v}</option>`).join("")}</select><select id="style" aria-label="How to play it">${[["safe", "Play safe"], ["normal", "Balanced"], ["attack", "Attack"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>` : ""}
+    ${h.line && comp() ? `<div class="cond" style="grid-template-columns:1fr"><button data-act="wind" id="windb"></button></div>` : h.line ? `<div class="cond"><button data-act="wind" id="windb"></button><select id="pinat" aria-label="Pin position">${["front", "middle", "back"].map((v) => `<option value="${v}">Pin ${v}</option>`).join("")}</select><select id="style" aria-label="How to play it">${[["safe", "Play safe"], ["normal", "Balanced"], ["attack", "Attack"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>` : ""}
     <div class="act">${h.line ? `<select id="lie" aria-label="Lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><select id="club" aria-label="Club">${db.bag.map((b) => `<option>${esc(b.name)}</option>`).join("")}</select>
       <button class="go" data-act="log" id="log"></button>` : "<span></span>"}<button data-act="finish">${k.score ? `Scored ${k.score}, edit` : "Finish hole"}</button>
       <button data-act="endround" style="grid-column:1/-1;border:0;min-height:36px;color:var(--soft);font-weight:500">${done.length ? `${plus(total)} after ${done.length} hole${done.length > 1 ? "s" : ""}. ` : ""}End round</button></div></div>`;
@@ -90,12 +90,23 @@ function drawPlay() {
   startGps(); keepAwake(); locate(true);
 }
 const DIRS = ["North", "North east", "East", "South east", "South", "South west", "West", "North west"];
-function setWind(w) { db.round.wind = w; save("round"); windLabel(); play.stale = true; }
-async function fetchWind() {
-  const { lat, lon } = course().origin, r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=mph`, { signal: AbortSignal.timeout(10000) }).then((x) => (x.ok ? x.json() : Promise.reject())).catch(() => { throw new Error("Couldn't get the forecast. Set it by hand instead."); });
-  setWind({ mph: Math.round(r.current.wind_speed_10m), from: Math.round(r.current.wind_direction_10m) });
+function typedWeather() {
+  const t = $("#wtemp").value;
+  return { ...(db.round.wind || { from: 270 }), mph: Math.max(0, Math.min(60, +$("#wmph").value || 0)), temp: t === "" ? null : Math.max(-15, Math.min(45, +t)) };
 }
-function windLabel() { const b = $("#windb"), w = db.round?.wind; if (b) b.textContent = w?.mph ? `${w.mph} mph ${DIRS[Math.round(w.from / 45) % 8].replace(/(\w)\w+ ?(\w)?\w*/, (m, x, y) => (x + (y || "")).toUpperCase())}` : "No wind"; }
+function setWind(w) { db.round.wind = w; save("round"); windLabel(); play.stale = true; }
+// c: the course. Returns { mph, from, temp, at }
+async function forecast(c) {
+  const { lat, lon } = c.origin, r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=mph`, { signal: AbortSignal.timeout(10000) }).then((x) => (x.ok ? x.json() : Promise.reject())).catch(() => { throw new Error("Couldn't get the forecast. Set it by hand instead."); });
+  return { mph: Math.round(r.current.wind_speed_10m), from: Math.round(r.current.wind_direction_10m), temp: Math.round(r.current.temperature_2m), at: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) };
+}
+function windLabel() {
+  const b = $("#windb"), w = db.round?.wind; if (!b) return;
+  const way = w && DIRS[Math.round(w.from / 45) % 8], short = way?.split(" ").map((x) => x[0].toUpperCase()).join("");
+  b.textContent = [w?.mph ? `${w.mph} mph ${comp() ? "from the " + way.toLowerCase() : short}` : w ? "No wind" : "Weather", w?.temp != null && `${w.temp}°C`].filter(Boolean).join(comp() ? ", " : " ");
+}
+// What each club carries today, allowing for temperature and winter but not wind
+const carriesToday = (clubs, temp, winter) => clubs.map((b) => ({ name: b.name, normal: Math.round(b.carry), today: Math.round(b.carry * C.conditionsFactor(temp, winter)) }));
 const STRIKES = ["Good", "Fat", "Thin", "Shank"];
 // The strip for tagging the shot you've just hit
 function drawLast() {
@@ -136,7 +147,7 @@ function refresh(think) {
   $("#caddy").innerHTML = `<h2>Working it out…</h2>`; clearTimeout(play.timer);
   play.timer = setTimeout(() => {
     if (play.onGreen) { $("#caddy").innerHTML = "<h2>On the green</h2><p>Mark your ball so the app learns from your approach, then finish the hole when you've putted out.</p>"; return; }
-    play.advice = C.caddy({ course: course(), hole: h, from: play.ball, lie: play.lie, bag: play.learned.clubs, duffs: play.learned.duffs, hcp: db.set.hcp, winter: db.round.winter ?? db.set.winter, wind: db.round.wind, pinAt: play.pinAt, style: db.set.style || "normal" });
+    play.advice = C.caddy({ course: course(), hole: h, from: play.ball, lie: play.lie, bag: play.learned.clubs, duffs: play.learned.duffs, hcp: db.set.hcp, winter: db.round.winter ?? db.set.winter, wind: db.round.wind, temp: db.round.wind?.temp, pinAt: play.pinAt, style: db.set.style || "normal" });
     play.hazards = C.hazardsAhead(course(), h, play.ball).slice(0, 4);
     if (play.advice) { play.clubSet = null; choose(play.advice.best); }
   }, 40);
@@ -164,6 +175,8 @@ function why(o, best, others) {
   if (big && !best.atPin) t.push(` ${esc(big.club)} gets you ${Math.round(best.left - big.left)} closer, but trouble goes from ${pct(best.trouble)} to ${pct(big.trouble)}.`);
   const w = C.windOn(db.round.wind, play.ball, C.pin(hole())), a = Math.round(Math.abs(w.along)), s = Math.round(Math.abs(w.across));
   if (a >= 4 || s >= 4) t.push(` Wind: ${[a >= 4 && `${a} mph ${w.along < 0 ? "into you" : "behind you"}`, s >= 4 && `${s} mph across to the ${w.across > 0 ? "right" : "left"}`].filter(Boolean).join(", ")}.`);
+  const lost = db.round.wind?.temp != null && !o.club.includes("pitch") && o.club !== "Punch out" ? Math.round(play.learned.clubs.find((b) => b.name === o.club).carry * (C.conditionsFactor(db.round.wind.temp, false) - 1)) : 0;
+  if (Math.abs(lost) >= 2) t.push(` ${db.round.wind.temp}°C ${lost < 0 ? "takes" : "adds"} about ${Math.abs(lost)} yds ${lost < 0 ? "off" : "to"} it.`);
   return t.join("");
 }
 function choose(o) {
@@ -196,13 +209,14 @@ Object.assign(actions, {
   pen: () => { const s = card().shots.at(-1); s.pen = s.pen ? 0 : 1; save("round"); drawLast(); },
   undo: () => { const k = card(); if (k.end) delete k.end; else { const s = k.shots.pop(); if (s.sim && !play.live) play.ball = C.toXY(s.pos.lat, s.pos.lon, course().origin); } save("round"); drawLast(); refresh(true); },
   wind: () => {
-    const w = db.round.wind || { mph: 0, from: 270 }; if (comp()) return;
-    openSheet(`<div class="row"><h1>Wind</h1><button class="fix" data-act="close">Close</button></div><p><button class="go" data-act="getwind" style="width:100%">Get it from the forecast</button></p><p class="soft">Forecast wind is measured in the open. Trees often shelter you, so turn it down if it feels calmer.</p>
-      <label class="count" style="grid-template-columns:1fr 110px"><b>Speed, mph</b><input type="number" inputmode="numeric" id="wmph" min="0" max="60" value="${w.mph}"></label><h3>Blowing from</h3><div class="chips">${DIRS.map((n, i) => `<button data-act="wfrom" data-v="${i * 45}" aria-pressed="${Math.round(w.from / 45) % 8 === i}">${n}</button>`).join("")}</div><p class="soft">Weather data by Open-Meteo.com</p>`);
-    $("#wmph").onchange = (e) => setWind({ mph: Math.max(0, Math.min(60, +e.target.value || 0)), from: (db.round.wind || w).from });
+    const w = db.round.wind || { mph: 0, from: 270, temp: null }, list = comp() ? db.round.carries : carriesToday(play.learned.clubs, w.temp, db.round.winter);
+    openSheet(`<div class="row"><h1>Weather</h1><button class="fix" data-act="close">Close</button></div><p><button class="go" data-act="getwind" style="width:100%">${w.at ? `Update the forecast (last ${w.at})` : "Get the forecast"}</button></p><p class="soft">${comp() ? "Information only in competition mode. It doesn't change your distances, plan or carries." : "Forecast wind is measured in the open. Trees often shelter you, so turn it down if it feels calmer."}</p>
+      <label class="count" style="grid-template-columns:1fr 110px"><b>Temperature, °C</b><input type="number" id="wtemp" min="-15" max="45" value="${w.temp ?? ""}"></label><label class="count" style="grid-template-columns:1fr 110px"><b>Wind, mph</b><input type="number" inputmode="numeric" id="wmph" min="0" max="60" value="${w.mph}"></label><h3>Blowing from</h3><div class="chips">${DIRS.map((n, i) => `<button data-act="wfrom" data-v="${i * 45}" aria-pressed="${Math.round(w.from / 45) % 8 === i}">${n}</button>`).join("")}</div>
+      ${list ? `<h2>${comp() ? "Carries, worked out before you started" : "Your carries today"}</h2><table><tr><th>Club</th><th>Normal</th><th>${comp() ? "Before the round" : "Today"}</th></tr>${list.map((x) => `<tr><td>${esc(x.name)}</td><td>${x.normal}</td><td><b>${x.today}</b></td></tr>`).join("")}</table><p class="soft">Allows for temperature${db.round.winter ? " and winter layers" : ""}, not wind. Normal means 20°C.</p>` : ""}<p class="soft">Weather data by Open-Meteo.com</p>`);
+    $("#wmph").onchange = $("#wtemp").onchange = () => { setWind(typedWeather()); if (!comp()) { const t = sheet.scrollTop; actions.wind(); sheet.scrollTop = t; } };
   },
-  wfrom: (d) => { setWind({ mph: Math.max(0, +$("#wmph").value || 0), from: +d.v }); actions.wind(); },
-  getwind: (d, b) => busy(b, "Checking…", async () => { await fetchWind(); actions.wind(); }),
+  wfrom: (d) => { setWind({ ...typedWeather(), from: +d.v }); actions.wind(); },
+  getwind: (d, b) => busy(b, "Checking…", async () => { setWind(await forecast(course())); actions.wind(); }),
   finish: () => editHole(db.round, db.round.at, () => { save("round"); if (db.round.holes.filter((x) => x.on).every((x) => x.score)) { drawPlay(); toast("That's every hole. End the round to save it."); } else actions.step({ by: 1 }); }),
   endround: () => {
     const n = db.round.holes.filter((x) => x.score).length;
@@ -216,23 +230,25 @@ function drawStart() {
   const list = Object.values(db.courses);
   view.innerHTML = `<div class="page"><h1>New round</h1>${list.length ? `<p><label>Course<br><select id="cs" style="width:100%">${list.map((c) => `<option value="${esc(c.id)}" ${c.id === db.set.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label></p>
     <p>Holes</p><div class="row"><button data-act="start" data-from="0" data-to="18" class="go">All 18</button><button data-act="start" data-from="0" data-to="9">1 to 9</button><button data-act="start" data-from="9" data-to="18">10 to 18</button></div>
-    <h2>Conditions</h2><label class="row"><span>Winter golf<br><small>Clubs go 5% shorter and the ball barely rolls</small></span><input class="fix" type="checkbox" id="win" ${db.set.winter ? "checked" : ""}></label>
+    <h2>Conditions</h2><label class="row"><span>Winter golf<br><small>The ball barely rolls, and layers cost you 2%. Temperature comes from the forecast.</small></span><input class="fix" type="checkbox" id="win" ${db.set.winter ? "checked" : ""}></label>
     <label class="row" style="margin-top:14px"><span>Competition or handicap card<br><small>Turns off live club advice, which the Rules don't allow. You get distances, shot logging and a plan made now, before you start.</small></span><input class="fix" type="checkbox" id="comp"></label>`
     : `<p>Download a course first. It then works with no signal.</p><p><button class="go" data-act="poulton" style="width:100%">Get Poulton Park</button></p><p><button data-act="demo" style="width:100%">Try the made-up demo course</button></p>`}</div>`;
   $("#win")?.addEventListener("change", (e) => { db.set.winter = e.target.checked; save("set"); });
 }
 actions.start = (d, b) => busy(b, "Starting…", async () => {
-  const c = db.courses[$("#cs").value], isComp = $("#comp").checked, plans = isComp ? await makePlan(c, +d.from, +d.to, b) : []; db.set.courseId = c.id;
-  db.round = { id: Date.now(), date: new Date().toLocaleDateString("en-CA"), courseId: c.id, course: c.name, hcp: db.set.hcp, winter: db.set.winter, comp: isComp, wind: null, at: +d.from, holes: c.holes.map((h, i) => ({ n: h.n, par: h.par, on: i >= +d.from && i < +d.to, score: null, putts: null, firstPutt: null, shots: [], cause: null, again: null, plan: plans[i] || null })) };
-  save("round", "set"); render(); if (!isComp) fetchWind().then(() => { if (tab === "play" && play.map && !sheet.open) refresh(true); }).catch(() => {});
+  const c = db.courses[$("#cs").value], isComp = $("#comp").checked, clubs = C.learn(db.bag, C.results(db.rounds)).clubs;
+  // A competition plan has to be finished before the round, so it waits for the forecast
+  const wx = isComp ? await forecast(c).catch(() => null) : null, plans = isComp ? await makePlan(c, +d.from, +d.to, b, wx) : []; db.set.courseId = c.id;
+  db.round = { id: Date.now(), date: new Date().toLocaleDateString("en-CA"), courseId: c.id, course: c.name, hcp: db.set.hcp, winter: db.set.winter, comp: isComp, wind: wx, carries: isComp ? carriesToday(clubs, wx?.temp, db.set.winter) : null, at: +d.from, holes: c.holes.map((h, i) => ({ n: h.n, par: h.par, on: i >= +d.from && i < +d.to, score: null, putts: null, firstPutt: null, shots: [], cause: null, again: null, plan: plans[i] || null })) };
+  save("round", "set"); render(); if (!isComp) forecast(c).then((w) => { if (!db.round) return; setWind(w); play.stale = false; if (tab === "play" && play.map && !sheet.open) refresh(true); }).catch(() => {});
 });
-// Works out a tee shot for every hole before the round starts. No wind, because it isn't known yet.
-async function makePlan(c, from, to, b) {
+// Works out a tee shot for every hole before the round starts, using the forecast at that moment.
+async function makePlan(c, from, to, b, wx) {
   const L = C.learn(db.bag, C.results(db.rounds)), out = [];
   for (let i = from; i < to; i++) {
     b.textContent = `Planning hole ${i + 1}…`; await new Promise((ok) => setTimeout(ok, 10));
     const h = c.holes[i]; if (!h.line) continue;
-    const r = C.caddy({ course: c, hole: h, from: teeSpot(h), lie: "tee", bag: L.clubs, duffs: L.duffs, hcp: db.set.hcp, winter: db.set.winter, style: db.set.style || "normal" });
+    const r = C.caddy({ course: c, hole: h, from: teeSpot(h), lie: "tee", bag: L.clubs, duffs: L.duffs, hcp: db.set.hcp, winter: db.set.winter, wind: wx, temp: wx?.temp, style: db.set.style || "normal" });
     if (r) out[i] = { club: r.best.club, aim: aimText(r.best) };
   }
   return out;
@@ -322,7 +338,7 @@ function drawBag() {
     <table><tr><th>Club</th><th>Carry</th><th>Miss</th><th>Spread</th><th>Caddy uses</th></tr>${db.bag.map((b, i) => `<tr><td><b>${esc(b.name)}</b></td>${["carry", "bias", "spread"].map((k) => `<td><input type="number" data-i="${i}" data-k="${k}" value="${b[k]}" aria-label="${esc(b.name)} ${k}"></td>`).join("")}<td>${L.clubs[i].n ? `<b>${Math.round(L.clubs[i].carry)}</b><br><small>${side(L.clubs[i].bias)}</small>` : "–"}</td></tr>`).join("")}</table>
     <p class="soft">Caddy uses blends your numbers with real shots from finished rounds. After about 10 tagged shots with a club, your own results count for more than what's typed in.</p>${L.tagged ? `<p>${shots.filter((s) => C.BAD_STRIKES.includes(s.strike)).length} of ${L.tagged} tagged shots were fat, thin or shanked.</p>` : ""}
     <h2>Handicap</h2><input type="number" step="0.1" id="hcp" value="${db.set.hcp}" style="width:120px" aria-label="Handicap">
-    <h2>Shot database</h2><p>${allShots().length} shot${allShots().length === 1 ? "" : "s"} saved. The spreadsheet file has every one, with club, lie, distance, strike, wind and where it finished.</p><button data-act="csv">Save as a spreadsheet</button>
+    <h2>Shot database</h2><p>${allShots().length} shot${allShots().length === 1 ? "" : "s"} saved. The spreadsheet file has every one, with club, lie, distance, strike, weather and where it finished.</p><button data-act="csv">Save as a spreadsheet</button>
     <h2>Backup</h2><p class="soft">Everything is stored on this phone only, so save a copy now and then.</p><div class="row"><button data-act="backup">Save a copy</button><button data-act="restore">Load a copy</button></div><input type="file" id="file" accept=".json,application/json" hidden></div>`;
   view.querySelectorAll("table input").forEach((el) => (el.onchange = () => { const v = +el.value; if (el.dataset.k !== "bias" && !(v > 0)) { el.value = db.bag[el.dataset.i][el.dataset.k]; return toast("That needs to be above zero."); } db.bag[el.dataset.i][el.dataset.k] = v; save("bag"); }));
   $("#hcp").onchange = (e) => { const v = +e.target.value; if (v >= -8 && v <= 54 && e.target.value !== "") { db.set.hcp = v; save("set"); } else e.target.value = db.set.hcp; };
@@ -338,8 +354,8 @@ function drawBag() {
 }
 const allShots = () => db.rounds.flatMap((r) => r.holes.flatMap((h) => (h.shots || []).map((s, i) => ({ r, h, s, i, next: h.shots[i + 1]?.pos || h.end }))));
 actions.csv = () => {
-  const head = ["date", "course", "competition", "winter", "hole", "par", "shot", "club", "lie", "yards_to_pin", "went", "side_of_aim", "strike", "penalty", "wind_mph", "wind_from", "advised", "expected_strokes", "planned_only", "hole_score"];
-  const rows = allShots().map(({ r, h, s, i, next }) => { const x = C.results([{ holes: [{ shots: [s], end: next }] }])[0]; return [r.date, r.course, !!r.comp, !!r.winter, h.n, h.par, i + 1, s.club, s.lie, s.d, x ? Math.round(x.length) : "", x?.side != null ? Math.round(x.side) : "", s.strike, s.pen || 0, s.wind?.mph, s.wind?.from, s.advised, s.expected, !!s.sim, h.score]; });
+  const head = ["date", "course", "competition", "winter", "hole", "par", "shot", "club", "lie", "yards_to_pin", "went", "side_of_aim", "strike", "penalty", "wind_mph", "wind_from", "temp_c", "advised", "expected_strokes", "planned_only", "hole_score"];
+  const rows = allShots().map(({ r, h, s, i, next }) => { const x = C.results([{ holes: [{ shots: [s], end: next }] }])[0]; return [r.date, r.course, !!r.comp, !!r.winter, h.n, h.par, i + 1, s.club, s.lie, s.d, x ? Math.round(x.length) : "", x?.side != null ? Math.round(x.side) : "", s.strike, s.pen || 0, s.wind?.mph, s.wind?.from, s.wind?.temp, s.advised, s.expected, !!s.sim, h.score]; });
   const cell = (v) => { v = String(v ?? ""); if (/^[=+@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   download("\ufeff" + [head, ...rows].map((x) => x.map(cell).join(",")).join("\n"), "golf-shots.csv", "text/csv");
 };

@@ -39,6 +39,7 @@ For each club it tries nine aim lines and plays 160 shots along each, using that
 - 45% of full shots from trees hitting a branch
 - The handicap baseline: PGA Tour averages stretched to my handicap
 - Wind: 1% shorter per mph into you, 0.5% longer per mph behind, and a rough sideways push
+- Temperature: about 0.185% of carry per °C away from 20°C, from Andrew Rice's Trackman tests
 - Slope is ignored
 
 ## Credits

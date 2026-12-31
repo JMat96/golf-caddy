@@ -45,4 +45,8 @@ const rd = { winter: false, holes: Array.from({ length: 30 }, () => ({ shots: [s
 near(seven.bias, (10 * 1 + 30 * 12) / 40, 0.05, "learns the miss"); near(seven.carry, (10 * 158 + 30 * (Math.hypot(12, 170) - 5)) / 40, 0.05, "learns the carry"); assert(L.duffs < 0.05);
 assert.equal(c.results([{ holes: [{ shots: [shot({ sim: true })], end: mk(0, 9) }] }]).length, 0, "ignores planned shots");
 assert.equal(c.learn(c.DEFAULT_BAG, []).clubs[0].carry, 226, "no shots, no change");
+// ---- temperature ----
+near(226 * (1 - c.conditionsFactor(20 - 10 / 1.8, false)), 2.3, 0.3, "driver loses 2 to 2.5 yards per 10F"); near(124 * (1 - c.conditionsFactor(20 - 10 / 1.8, false)), 1.3, 0.1, "wedge loses 1.3 yards per 10F");
+near(c.conditionsFactor(undefined, true), 0.953, 0.001, "winter with no forecast is still about 5%"); assert.equal(c.conditionsFactor(null, false), 1);
+console.log("150 par 3 at 30C:", c.caddy({ course, hole: H(2), from: H(2).line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 12, temp: 30 }).best.club, "| at 0C:", c.caddy({ course, hole: H(2), from: H(2).line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 12, temp: 0 }).best.club);
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");

@@ -37,7 +37,7 @@ table{width:100%;border-collapse:collapse}th{font-size:13px;font-weight:600;colo
 .card h2{margin:0;font-size:25px}.card p{margin:3px 0 0;font-size:15px}
 .opts{display:flex;gap:8px;overflow-x:auto;padding:8px 0 2px}.opts button{flex:none;font-size:14px;text-align:left;line-height:1.2;padding:4px 10px}.opts small{display:block;font-size:13px;font-weight:400}.opts [aria-pressed=true] small{color:#d5e5dc}
 .haz{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px!important;color:var(--soft)}.haz b{color:var(--ink)}
-.cond{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 8px}.cond>*{min-height:44px;font-size:14px;padding:0 8px;font-weight:500}
+.cond{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 8px}.cond>*{min-height:44px;font-size:14px;padding:0 6px;font-weight:500;white-space:nowrap}
 .last{padding:8px 12px;background:var(--wash);border-top:1px solid var(--line)}.last .opts{padding:6px 0 0}.last .opts button{min-height:44px;padding:0 13px}
 .act{padding:0 12px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .lbl{font:700 15px Barlow,sans-serif;fill:#fff;paint-order:stroke;stroke:#10201a;stroke-width:4px;text-anchor:middle}

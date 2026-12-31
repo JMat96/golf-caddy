@@ -157,6 +157,11 @@ export const DEFAULT_BAG = [
   ["7-iron", 158, 1, 13], ["8-iron", 150, 1, 12], ["9-iron", 137, 0, 11], ["PW", 124, -5, 10], ["48°", 113, -6, 9], ["52°", 99, -4, 8], ["56°", 88, 0, 7], ["60°", 84, 0, 8],
 ].map(([name, carry, bias, spread]) => ({ name, carry, bias, spread }));
 
+// How today's conditions change a club's normal carry.
+// Temperature: Andrew Rice's Trackman tests found a driver loses 2 to 2.5 yards and a wedge 1.3 for
+// every 10F it drops. That works out at about 0.185% per degree C. Normal carries are assumed to be at 20C.
+// Winter: another 2% for layers and stiff muscles (a guess). With no temperature, winter means 5C.
+export const conditionsFactor = (temp, winter) => (1 + 0.00185 * ((temp ?? (winter ? 5 : 20)) - 20)) * (winter ? 0.98 : 1);
 const rollFor = (carry, winter) => (carry > 215 ? 18 : carry > 185 ? 12 : carry > 160 ? 8 : carry > 130 ? 5 : 2) * (winter ? 0.3 : 1);
 
 // The same 160 "luck" values for every option, so clubs are compared fairly
@@ -170,9 +175,9 @@ const LUCK = (() => {
 // Plays every sensible club at a range of aims, 160 times each, and adds up what each costs.
 // wind: { mph, from } where from is the compass direction it blows FROM, like a forecast.
 // pinAt: "front", "middle" or "back". style: "safe", "normal" or "attack".
-export function caddy({ course, hole, from, lie, bag, hcp, winter, wind, pinAt = "middle", style = "normal", duffs = 0.05 }) {
+export function caddy({ course, hole, from, lie, bag, hcp, winter, wind, temp, pinAt = "middle", style = "normal", duffs = 0.05 }) {
   const target = pinSpot(hole, from, pinAt), toPin = dist(from, target), here = beside(hole.line, from), start = expected(lie, toPin, hcp);
-  const lieLoss = (carry) => (lie === "deep" ? (carry > 165 ? 0.72 : 0.85) : { rough: 0.94, sand: 0.88, trees: 0.8 }[lie] || 1), push = windOn(wind, from, target), cold = winter ? 0.95 : 1, options = [];
+  const lieLoss = (carry) => (lie === "deep" ? (carry > 165 ? 0.72 : 0.85) : { rough: 0.94, sand: 0.88, trees: 0.8 }[lie] || 1), push = windOn(wind, from, target), cold = conditionsFactor(temp, winter), options = [];
   const badOnes = Math.round(Math.min(0.4, duffs * (lie === "tee" ? 0.6 : lie === "deep" ? 2 : 1)) * LUCK.length); // fat and thin shots
   const clubs = bag.filter((c) => lie === "tee" || c.name !== "Driver").map((c) => ({ ...c, eff: c.carry * cold * lieLoss(c.carry) * push.length }));
   const shortest = Math.min(...clubs.map((c) => c.eff));
@@ -252,7 +257,7 @@ export function results(rounds) {
     const e = toXY(end.lat, end.lon, s.pos), length = Math.hypot(...e); if (length > 400) return;
     let side = null;
     if (s.aim) { const a = toXY(s.aim.lat, s.aim.lon, s.pos), d = Math.hypot(...a) || 1; side = (e[0] * a[1] - e[1] * a[0]) / d; } // + is right of where he aimed
-    out.push({ club: s.club, lie: s.lie, length, side, full: s.full, strike: s.strike || null, winter: r.winter });
+    out.push({ club: s.club, lie: s.lie, length, side, full: s.full, strike: s.strike || null, winter: r.winter, temp: s.wind?.temp });
   });
   return out;
 }
@@ -262,7 +267,7 @@ const PRIOR = 10;
 export function learn(bag, shots) {
   const clubs = bag.map((b) => {
     const mine = shots.filter((s) => s.club === b.name), sides = mine.filter((s) => s.side != null && s.length > 50 && s.strike !== "Shank").map((s) => s.side);
-    const lens = mine.filter((s) => s.full && ["tee", "fairway"].includes(s.lie) && !BAD_STRIKES.includes(s.strike)).map((s) => (s.length - rollFor(b.carry, s.winter)) / (s.winter ? 0.95 : 1));
+    const lens = mine.filter((s) => s.full && ["tee", "fairway"].includes(s.lie) && !BAD_STRIKES.includes(s.strike)).map((s) => (s.length - rollFor(b.carry, s.winter)) / conditionsFactor(s.temp, s.winter));
     const add = (a) => a.reduce((x, y) => x + y, 0), bias = (PRIOR * b.bias + add(sides)) / (PRIOR + sides.length);
     return { ...b, carry: (PRIOR * b.carry + add(lens)) / (PRIOR + lens.length), bias, spread: Math.sqrt((PRIOR * b.spread ** 2 + add(sides.map((x) => (x - bias) ** 2))) / (PRIOR + sides.length)), n: mine.length };
   });
