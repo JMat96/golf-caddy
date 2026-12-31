@@ -20,7 +20,7 @@ assert.equal(c.strokesGained({ ...h, score: 7 }, 12), null, "mismatched score is
 const course = parseCourse(demoElements(), DEMO), H = (n) => course.holes[n - 1];
 assert.equal(course.holes.length, 18); assert(course.holes.every((x) => x.line && x.green), "every hole has a line and green"); assert(course.boundary);
 near(c.dist(H(1).line[0], c.pin(H(1))), 351, 3, "hole 1 length");
-assert.equal(c.lieAt(course, H(1), [0, 351]), "green"); assert.equal(c.lieAt(course, H(1), [-9 , 218]), "fairway"); assert.equal(c.lieAt(course, H(1), [50, 200]), "trees"); assert.equal(c.lieAt(course, H(1), [-60, 200]), "ob");
+assert.equal(c.lieAt(course, H(1), [0, 351]), "green"); assert.equal(c.lieAt(course, H(1), [-9 , 218]), "fairway"); assert.equal(c.lieAt(course, H(1), [50, 200]), "trees"); assert.equal(c.lieAt(course, H(1), [-60, 200]), "ob"); assert.equal(c.lieAt(course, H(4), [630, 250]), "trees", "hole 7's fairway is not safe from hole 4");
 const show = (n, from, lie, extra = {}) => { const t = performance.now(), r = c.caddy({ course, hole: H(n), from, lie, bag: c.DEFAULT_BAG, hcp: 12, winter: true, ...extra }), ms = performance.now() - t;
   const f = (x) => `${x.club} off ${x.off.toFixed(0)} cost ${x.cost.toFixed(2)} good ${(x.good * 100).toFixed(0)}% ob ${(x.ob * 100).toFixed(0)} wet ${(x.water * 100).toFixed(0)} trees ${(x.trees * 100).toFixed(0)} leaves ${x.left.toFixed(0)}`;
   console.log(`hole ${n} from ${c.dist(from, c.pin(H(n))).toFixed(0)} ${lie}: ${f(r.best)}  [${ms.toFixed(0)}ms]`); r.others.forEach((x) => console.log("     ", f(x))); return r; };
@@ -54,7 +54,7 @@ const PG = { type: "way", osm: 7, name: "Poulton Golf Club", lat: 53.4219, lon: 
 const greensAt = [[53.42011, -2.55317], [53.42106, -2.55156], [53.42342, -2.55701], [53.42353, -2.56253], [53.42335, -2.56727], [53.4237, -2.5638], [53.42369, -2.55753], [53.42181, -2.55162], [53.4203, -2.5493]];
 const pp = parseCourse([{ type: "way", id: 7, tags: {}, geometry: [[53.4195, -2.5485], [53.4195, -2.568], [53.425, -2.568], [53.425, -2.5485], [53.4195, -2.5485]].map(([lat, lon]) => ({ lat, lon })) },
   ...greensAt.map(([a, b], i) => ({ type: "way", id: 20 + i, tags: { golf: "green" }, geometry: ring(a, b, 11) })), { type: "way", id: 99, tags: { golf: "green" }, geometry: ring(53.41925, -2.54428, 11) }], PG);
-assert(isPoulton(pp) && !isPoulton(course)); assert.equal(pp.areas.length, 9, "Birchwood's green is left out");
+assert(isPoulton(pp) && !isPoulton(course)); assert.equal(pp.corridor, 25); assert.equal(pp.areas.length, 9, "Birchwood's green is left out");
 assert(pp.holes.every((h) => h.line && h.green), "all 18 holes have a line and a green"); assert.equal(pp.holes.reduce((s, h) => s + h.par, 0), 69);
 assert.equal(new Set(pp.holes.slice(0, 9).map((h) => h.green)).size, 9, "nine different greens");
 console.log("Poulton map v card:", pp.holes.map((h) => `${h.n}: ${Math.round(c.lineLength(h.line))}/${h.yards}`).join("  "));

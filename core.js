@@ -109,7 +109,8 @@ export function lieAt(course, hole, p) {
   const b = beside(hole.line, p);
   if (hole.obLeft && b.right < -hole.obLeft) return "ob";
   if (hole.obRight && b.right > hole.obRight) return "ob";
-  if (on("fairway")) return "fairway";
+  // Past the tree line, another hole's fairway is still a bad miss, so it counts as trees
+  if (on("fairway") && b.gap <= (course.corridor || 35)) return "fairway";
   if (on("tee") && b.along < 40) return "tee";
   if (on("wood") || b.gap > (course.corridor || 35)) return "trees";
   if (b.gap < 11 && b.along > 90 && !course.areas.some((a) => a.kind === "fairway") && hole.par > 3) return "fairway"; // no fairways mapped

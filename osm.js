@@ -111,7 +111,7 @@ export const isPoulton = (c) => Math.hypot(...toXY(53.4219, -2.55785, c.origin))
 export function addKnownHoles(course) {
   if (!isPoulton(course) || course.holes.some((h) => h.line)) return false;
   const greens = course.areas.filter((a) => a.kind === "green");
-  course.name = "Poulton Park";
+  course.name = "Poulton Park"; course.corridor = 25; // tight and tree-lined, but few of its trees are on the map
   course.holes = Array.from({ length: 18 }, (_, i) => {
     const n = i + 1, line = P[n].map(([lat, lon]) => toXY(lat, lon, course.origin)), end = line[line.length - 1];
     const g = greens.map((a) => ({ a, d: dist(end, centre(a.poly)) })).sort((a, b) => a.d - b.d)[0];
