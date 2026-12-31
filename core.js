@@ -276,3 +276,18 @@ export function learn(bag, shots) {
   return { clubs, duffs: (2 + tagged.filter((s) => BAD_STRIKES.includes(s.strike)).length) / (40 + tagged.length), tagged: tagged.length };
 }
 export const CAUSES = ["Lost ball or OB", "Trees", "Water", "Fat or thin", "Shank or pulled wedge", "Bunker", "Chipping", "Three-putt", "Went for too much"];
+
+// ---------- Handicap (World Handicap System, as used in Great Britain and Ireland) ----------
+export const total = (a) => a.reduce((s, x) => s + (x || 0), 0);
+export const rated = (t) => !!(t && t.rating && t.slope);
+// Shots you get for 18 holes from a set of tees
+export const courseHandicap = (index, t) => Math.round((index * t.slope) / 113 + t.rating - total(t.par));
+// Shots you get on one hole. Minus means a plus handicapper gives one back.
+export function shotsOn(si, hcp) { if (!si || hcp == null) return 0; return hcp >= 0 ? Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0) : -(Math.floor(-hcp / 18) + (si > 18 - (-hcp % 18) ? 1 : 0)); }
+export const points = (h, hcp) => Math.max(0, 2 + h.par + shotsOn(h.si, hcp) - h.score);
+// What the round counts as towards a handicap, before any weather adjustment. Each hole is capped at net double bogey.
+export function differential(holes, t, hcp) {
+  if (!rated(t) || holes.length !== 18 || holes.some((h) => !h.score || !h.si)) return null;
+  const gross = total(holes.map((h) => Math.min(h.score, h.par + 2 + shotsOn(h.si, hcp))));
+  return Math.round(((113 / t.slope) * (gross - t.rating)) * 10) / 10;
+}

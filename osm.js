@@ -122,16 +122,23 @@ const P = {
   9: [[53.42122, -2.55101], [53.4203, -2.5493]],
 };
 for (let n = 1; n <= 9; n++) P[n + 9] = P[n];
-P[12] = [[53.42156, -2.55091], ...P[3].slice(1)];
-P[18] = [[53.42156, -2.55091], P[9][1]];
-// Pars add to 69. Yards for 1, 4, 6, 7, 10, 13, 15 and 16 are the club's own (second row of its
-// table); 3, 5, 8, 9, 12, 14, 17 and 18 are from other sites and may be off other tees. 2 and 11
-// disagree between sites, so they use the measured length.
-const POULTON = {
-  par: [4, 3, 5, 4, 4, 3, 4, 5, 3, 4, 3, 5, 4, 4, 3, 4, 4, 3],
-  yards: { 1: 244, 10: 244, 4: 333, 13: 382, 6: 176, 15: 187, 7: 351, 16: 334, 3: 470, 5: 303, 8: 510, 9: 171, 12: 520, 14: 289, 17: 440, 18: 203 },
-  si: { 1: 17, 10: 18, 4: 12, 13: 7, 6: 16, 15: 14, 7: 3, 16: 6 },
-};
+// Holes that start from a different tee second time round, matched to the club's yardages
+P[3] = [[53.42122, -2.55101], ...P[3].slice(1)];
+P[18] = P[9]; P[9] = [[53.42156, -2.55091], P[9][1]];
+P[7] = [[53.42405, -2.56219], ...P[7].slice(1)];
+// The club's own scorecard (poultonparkgolfclub.co.uk/scorecard, read 31 December 2026).
+// 11, 13 and 17 have no mapped tee, so the app steps back from the front nine's tee to the card yardage.
+const MEN = [4, 3, 5, 4, 4, 3, 4, 4, 3, 4, 3, 5, 4, 4, 3, 4, 5, 3];
+export const POULTON_TEES = [
+  { name: "White", rating: 68.8, slope: 129, par: MEN, yards: [249, 144, 521, 338, 290, 184, 416, 442, 200, 316, 187, 475, 387, 311, 191, 351, 522, 174], si: [18, 16, 5, 15, 9, 17, 2, 1, 6, 12, 11, 13, 7, 8, 14, 4, 3, 10] },
+  { name: "Yellow", rating: 67.6, slope: 127, par: MEN, yards: [244, 137, 515, 333, 282, 176, 351, 435, 194, 244, 184, 470, 382, 303, 187, 334, 516, 168], si: [17, 15, 4, 13, 9, 16, 3, 1, 8, 18, 12, 10, 7, 5, 14, 6, 2, 11] },
+  { name: "Red", ladies: true, rating: 72.1, slope: 128, par: MEN.map((p, i) => (i === 7 ? 5 : p)), yards: [234, 126, 459, 326, 276, 165, 327, 430, 185, 234, 181, 414, 377, 293, 181, 340, 492, 157], si: [15, 17, 7, 11, 8, 18, 2, 4, 10, 16, 14, 9, 5, 6, 12, 3, 1, 13] },
+];
+// Copies one tee's par, yards and stroke index onto the holes. The rest of the app reads them from there.
+export function applyTee(course, i) {
+  course.tee = i; const t = course.tees[i];
+  course.holes.forEach((h, j) => { for (const k of ["par", "yards", "si"]) h[k] = t[k][j] ?? null; h.par ??= 4; h.tee = i; });
+}
 const length = (line) => line.slice(1).reduce((s, p, j) => s + dist(line[j], p), 0);
 export const isPoulton = (c) => Math.hypot(...toXY(53.4219, -2.55785, c.origin)) < 900 && !c.id.startsWith("own-");
 // Fills in Poulton's hole order and card. Also run on courses saved before this existed.
@@ -142,8 +149,21 @@ export function addKnownHoles(course) {
   course.holes = Array.from({ length: 18 }, (_, i) => {
     const n = i + 1, line = P[n].map(([lat, lon]) => toXY(lat, lon, course.origin)), end = line[line.length - 1];
     const g = greens.map((a) => ({ a, d: dist(end, centre(a.poly)) })).sort((a, b) => a.d - b.d)[0];
-    return { n, line, green: g?.d < 25 ? g.a.poly : null, par: POULTON.par[i], si: POULTON.si[n] ?? null, yards: POULTON.yards[n] ?? Math.round(length(line)), obLeft: null, obRight: null };
+    return { n, line, green: g?.d < 25 ? g.a.poly : null, obLeft: null, obRight: null };
   });
+  course.tees = structuredClone(POULTON_TEES); applyTee(course, 1);
+  return true;
+}
+// Poulton Park saved by an older version had no tees and some wrong pars. This adds the real card,
+// and keeps out of bounds, tree lines and any tee that was moved by hand.
+const OLD_TEES = { 3: [53.42135, -2.55165], 7: [53.42425, -2.56204], 9: [53.42122, -2.55101], 12: [53.42156, -2.55091], 18: [53.42156, -2.55091] };
+export function upgradePoulton(course) {
+  if (!isPoulton(course) || course.tees || course.holes.length !== 18) return false;
+  for (const h of course.holes) {
+    const was = OLD_TEES[h.n], now = P[h.n][0];
+    if (h.line && was && dist(h.line[0], toXY(...was, course.origin)) < 2) h.line[0] = toXY(...now, course.origin);
+  }
+  course.tees = structuredClone(POULTON_TEES); applyTee(course, 1);
   return true;
 }
 function finish(course) {

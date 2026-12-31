@@ -24,7 +24,7 @@ export class HoleMap {
     const { width: W, height: H } = this.svg.getBoundingClientRect(); if (!W) return;
     const line = this.hole?.line, b = line ? pin(this.hole) : [0, 1], ball = this.marks.ball;
     // Frame from the ball to the green, but never closer than about 90 yards
-    let a = line && ball && dist(ball, b) < dist(line[0], b) + 60 && dist(ball, b) > 15 ? ball : line?.[0] || [0, 0], len = dist(a, b) || 1;
+    let a = line && ball && dist(ball, b) < dist(line[0], b) + 115 && dist(ball, b) > 15 ? ball : line?.[0] || [0, 0], len = dist(a, b) || 1;
     if (len < 90) { a = [b[0] + ((a[0] - b[0]) * 90) / len, b[1] + ((a[1] - b[1]) * 90) / len]; len = 90; }
     this.up_ = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]; this.W = W; this.H = H;
     // Leave room for the flag at the top and the credit at the bottom, and sit between the side panels

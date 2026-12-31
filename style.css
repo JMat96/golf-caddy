@@ -56,3 +56,5 @@ svg.chart{width:100%;height:190px;display:block}.chart text{font:13px system-ui,
 #toast:empty{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-height:640px){.yards>.num{font-size:42px}.card h2{font-size:23px}}
+
+.rate{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}.rate input{width:100%}

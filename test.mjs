@@ -1,7 +1,7 @@
 // Run with: node test.mjs
 import assert from "node:assert";
 import * as c from "./core.js";
-import { parseCourse, isPoulton, toText, fromText } from "./osm.js";
+import { parseCourse, isPoulton, toText, fromText, applyTee, upgradePoulton, POULTON_TEES } from "./osm.js";
 import { POULTON_MAP, POULTON_SHAPES } from "./poulton.js";
 import { DEMO, demoElements } from "./demo.js";
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: got ${a}, wanted ${b}`);
@@ -64,4 +64,17 @@ const real = fromText(POULTON_SHAPES, POULTON_MAP), kinds = real.areas.reduce((o
 assert.equal(kinds.green, 9); assert.equal(kinds.tee, 13); assert(real.areas.every((a) => a.poly.every((p) => p.length === 2 && p.every(Number.isFinite))));
 assert(real.holes.every((h) => h.line && h.green && c.inside(h.line.at(-1), h.green)), "every hole ends on its own green"); assert.equal(real.corridor, 25);
 for (const h of real.holes) { const y = c.yardages(h.line[0], h), r = c.caddy({ course: real, hole: h, from: h.line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 11.9, winter: true }); assert(r, "advice on " + h.n); assert(h.par === 3 || c.dist(r.best.middle, h.line[0]) > 120, "no silly lay-ups off the tee"); console.log(`Poulton ${h.n}: ${Math.round(y.front)}/${Math.round(y.middle)}/${Math.round(y.back)}  ${r.best.club} off ${r.best.off.toFixed(0)}  trouble ${(r.best.trouble * 100).toFixed(0)}% (ob ${(r.best.ob * 100).toFixed(0)}, water ${(r.best.water * 100).toFixed(0)})`); }
+// ---- Tees and handicap. Totals are the club's own ----
+const [white, yellow, red] = POULTON_TEES;
+assert.deepEqual(POULTON_TEES.map((t) => [c.total(t.par), c.total(t.yards)]), [[69, 5698], [69, 5455], [70, 5197]]);
+for (const t of POULTON_TEES) assert.deepEqual([...t.si].sort((a, b) => a - b), Array.from({ length: 18 }, (_, i) => i + 1), t.name + " has each index once");
+assert.equal(real.holes[7].par, 4); assert.equal(real.holes[16].par, 5); assert.equal(real.holes[7].yards, 435);
+applyTee(real, 0); assert.equal(real.holes[7].yards, 442); applyTee(real, 1);
+for (const h of real.holes) if (![11, 13, 14, 17].includes(h.n)) near(c.lineLength(h.line), h.yards, 16, "mapped tee fits the card on " + h.n);
+assert.equal(c.courseHandicap(11.9, yellow), 12); assert.equal(c.courseHandicap(11.9, white), 13);
+assert.deepEqual([c.shotsOn(12, 12), c.shotsOn(13, 12), c.shotsOn(1, 20), c.shotsOn(3, 20), c.shotsOn(18, -2), c.shotsOn(16, -2)], [1, 0, 2, 1, -1, 0]);
+const played = yellow.par.map((par, i) => ({ n: i + 1, par, si: yellow.si[i], score: par + 1 })); // 87
+assert.equal(c.total(played.map((h) => c.points(h, 12))), 30); near(c.differential(played, yellow, 12), (113 / 127) * (87 - 67.6), 0.06, "differential");
+near(c.differential(played.map((h) => (h.n === 1 ? { ...h, score: 12 } : h)), yellow, 12), (113 / 127) * (88 - 67.6), 0.06, "a 12 counts as net double bogey"); assert.equal(c.differential(played.slice(0, 9), yellow, 12), null);
+const older = fromText(POULTON_SHAPES, POULTON_MAP); delete older.tees; older.holes[7].par = 5; older.holes[0].obLeft = 7; assert(upgradePoulton(older) && !upgradePoulton(older)); assert.equal(older.holes[7].par, 4); assert.equal(older.holes[0].obLeft, 7, "keeps what was typed in");
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");
