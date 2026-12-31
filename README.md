@@ -19,6 +19,7 @@ Rounds are stored only on the phone. Use Bag > Save a copy for backups.
 | `app.js` | The screens and buttons |
 | `map.js` | Draws the hole and handles dragging and pinching |
 | `osm.js` | Downloads courses from OpenStreetMap |
+| `poulton.js` | Poulton Park's map, built in |
 | `demo.js` | A made-up course for testing |
 | `sw.js` | Offline copy. **Change `VERSION` in it every time you change a file**, or phones keep the old one. |
 | `test.mjs` | Checks the maths: `node test.mjs` |
@@ -27,7 +28,7 @@ No build step and nothing to install. To run it on a PC: `python -m http.server`
 
 ## How the advice works
 
-For each club it tries nine aim lines and plays 160 shots along each, using that club's carry, usual miss and spread. Each finish is scored by how many strokes it normally takes to hole out from there. The cheapest option wins, and near-ties go to the one with less trouble.
+For each club it tries nine aim lines and plays 160 shots along each, using that club's carry, usual miss and spread. Each finish is scored by how many strokes it normally takes to hole out from there. The cheapest option wins, with trouble counting for a bit extra: 0.5 of a shot times the chance of it on Balanced, 1.2 on Play safe, nothing on Attack.
 
 ## How it learns
 

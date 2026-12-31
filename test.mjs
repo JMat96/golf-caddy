@@ -2,6 +2,7 @@
 import assert from "node:assert";
 import * as c from "./core.js";
 import { parseCourse, isPoulton, toText, fromText } from "./osm.js";
+import { POULTON_MAP, POULTON_SHAPES } from "./poulton.js";
 import { DEMO, demoElements } from "./demo.js";
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: got ${a}, wanted ${b}`);
 const o = { lat: 53.4, lon: -2.6 };
@@ -59,4 +60,8 @@ assert(pp.holes.every((h) => h.line && h.green), "all 18 holes have a line and a
 assert.equal(new Set(pp.holes.slice(0, 9).map((h) => h.green)).size, 9, "nine different greens");
 console.log("Poulton map v card:", pp.holes.map((h) => `${h.n}: ${Math.round(c.lineLength(h.line))}/${h.yards}`).join("  "));
 const again = fromText(toText(pp), { id: pp.id, name: "x", lat: 53.4219, lon: -2.55785 }); assert.equal(again.areas.length, 9); assert(again.boundary && again.holes.every((h) => h.green)); near(c.dist(c.pin(again.holes[6]), c.pin(pp.holes[6])), 0, 1.5, "text round trip");
+const real = fromText(POULTON_SHAPES, POULTON_MAP), kinds = real.areas.reduce((o, a) => ({ ...o, [a.kind]: (o[a.kind] || 0) + 1 }), {});
+assert.equal(kinds.green, 9); assert.equal(kinds.tee, 13); assert(real.areas.every((a) => a.poly.every((p) => p.length === 2 && p.every(Number.isFinite))));
+assert(real.holes.every((h) => h.line && h.green && c.inside(h.line.at(-1), h.green)), "every hole ends on its own green"); assert.equal(real.corridor, 25);
+for (const h of real.holes) { const y = c.yardages(h.line[0], h), r = c.caddy({ course: real, hole: h, from: h.line[0], lie: "tee", bag: c.DEFAULT_BAG, hcp: 11.9, winter: true }); assert(r, "advice on " + h.n); assert(h.par === 3 || c.dist(r.best.middle, h.line[0]) > 120, "no silly lay-ups off the tee"); console.log(`Poulton ${h.n}: ${Math.round(y.front)}/${Math.round(y.middle)}/${Math.round(y.back)}  ${r.best.club} off ${r.best.off.toFixed(0)}  trouble ${(r.best.trouble * 100).toFixed(0)}% (ob ${(r.best.ob * 100).toFixed(0)}, water ${(r.best.water * 100).toFixed(0)})`); }
 console.log("par-4 360 from tee at 12:", c.expected("tee", 360, 12).toFixed(2), "all tests passed");

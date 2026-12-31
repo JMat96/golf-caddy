@@ -221,10 +221,10 @@ export function caddy({ course, hole, from, lie, bag, hcp, winter, wind, temp, p
     }
   }
   if (!options.length) return null;
-  // Best aim for each club, then the best club. Near-ties go to the one with less trouble,
-  // because big numbers are what cost me most.
-  const fear = { safe: 1.2, normal: 0, attack: 0 }[style], tie = style === "attack" ? 0 : 0.05, worry = (o) => o.cost + fear * o.trouble;
-  const pick = (list) => { const best = Math.min(...list.map(worry)); return list.filter((o) => worry(o) <= best + tie).sort((a, b) => a.trouble - b.trouble || a.cost - b.cost)[0]; };
+  // Best aim for each club, then the best club. Trouble (OB, water, trees) counts for a bit extra on
+  // top of its average cost, because big numbers are what cost me most. Near-ties go to the lower average.
+  const fear = { safe: 1.2, normal: 0.5, attack: 0 }[style], worry = (o) => o.cost + fear * o.trouble;
+  const pick = (list) => { const best = Math.min(...list.map(worry)); return list.filter((o) => worry(o) <= best + 0.015).sort((a, b) => a.cost - b.cost)[0]; };
   const perClub = [...new Set(options.map((o) => o.club))].map((n) => pick(options.filter((o) => o.club === n)));
   const best = pick(perClub);
   return { best, others: perClub.filter((o) => o !== best).sort((a, b) => a.cost - b.cost).slice(0, 3) };

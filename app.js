@@ -1,7 +1,8 @@
 // app.js: the screens. The golf maths is in core.js, map drawing in map.js.
 import * as C from "./core.js";
-import { findCourses, downloadCourse, blankCourse, parseCourse, addKnownHoles, toText } from "./osm.js";
+import { findCourses, downloadCourse, blankCourse, parseCourse, addKnownHoles, toText, fromText } from "./osm.js";
 import { DEMO, demoElements } from "./demo.js";
+import { POULTON_MAP, POULTON_SHAPES } from "./poulton.js";
 import { HoleMap } from "./map.js";
 
 // ---------- Saved data (stays on this phone) ----------
@@ -233,7 +234,7 @@ function drawStart() {
     <p>Holes</p><div class="row"><button data-act="start" data-from="0" data-to="18" class="go">All 18</button><button data-act="start" data-from="0" data-to="9">1 to 9</button><button data-act="start" data-from="9" data-to="18">10 to 18</button></div>
     <h2>Conditions</h2><label class="row"><span>Winter golf<br><small>The ball barely rolls, and layers cost you 2%. Temperature comes from the forecast.</small></span><input class="fix" type="checkbox" id="win" ${db.set.winter ? "checked" : ""}></label>
     <label class="row" style="margin-top:14px"><span>Competition or handicap card<br><small>Turns off live club advice, which the Rules don't allow. You get distances, shot logging and a plan made now, before you start.</small></span><input class="fix" type="checkbox" id="comp"></label>`
-    : `<p>Download a course first. It then works with no signal.</p><p><button class="go" data-act="poulton" style="width:100%">Get Poulton Park</button></p><p><button data-act="demo" style="width:100%">Try the made-up demo course</button></p>`}</div>`;
+    : `<p>Pick a course to get started. It works with no signal.</p><p><button class="go" data-act="poulton" style="width:100%">Add Poulton Park</button></p><p><button data-act="demo" style="width:100%">Try the made-up demo course</button></p>`}</div>`;
   $("#win")?.addEventListener("change", (e) => { db.set.winter = e.target.checked; save("set"); });
 }
 actions.start = (d, b) => busy(b, "Starting…", async () => {
@@ -369,7 +370,7 @@ let found = [];
 function drawCourses() {
   const list = Object.values(db.courses);
   view.innerHTML = `<div class="page"><h1>Courses</h1>${list.length ? `<div class="list">${list.map((c) => { const n = c.holes.filter((h) => h.line).length; return `<button data-act="course" data-id="${esc(c.id)}"><span>${esc(c.name)}<br><small>${n} of 18 holes mapped</small></span><span class="soft">Edit</span></button>`; }).join("")}</div>` : ""}
-    <h2>Add a course</h2><div class="list">${db.courses.poulton || list.some((c) => /poulton/i.test(c.name)) ? "" : `<button data-act="poulton"><span>Poulton Park</span><span class="soft">Download</span></button>`}<button data-act="near"><span>Find courses near me</span><span class="soft">Search</span></button><button data-act="own"><span>Map one myself<br><small>For courses missing from the map</small></span><span class="soft">Start</span></button><button data-act="demo"><span>Demo course<br><small>Made up, for trying things out</small></span><span class="soft">Add</span></button></div><div id="found"></div></div>`;
+    <h2>Add a course</h2><div class="list">${db.courses.poulton || list.some((c) => /poulton/i.test(c.name)) ? "" : `<button data-act="poulton"><span>Poulton Park<br><small>Built in</small></span><span class="soft">Add</span></button>`}<button data-act="near"><span>Find courses near me</span><span class="soft">Search</span></button><button data-act="own"><span>Map one myself<br><small>For courses missing from the map</small></span><span class="soft">Start</span></button><button data-act="demo"><span>Demo course<br><small>Made up, for trying things out</small></span><span class="soft">Add</span></button></div><div id="found"></div></div>`;
 }
 async function busy(b, text, job) { const was = b.innerHTML; b.disabled = true; b.textContent = text; try { await job(); } catch (e) { toast(e.message || "Something went wrong."); if (b.isConnected) { b.disabled = false; b.innerHTML = was; } } }
 function addCourse(c) {
@@ -381,11 +382,7 @@ Object.assign(actions, {
   demo: () => addCourse(parseCourse(demoElements(), DEMO)),
   near: (d, b) => busy(b, "Searching…", async () => { const p = await whereAmI(), cs = await findCourses(p.lat, p.lon); drawCourses(); listFound(cs); }),
   get: (d, b) => busy(b, "Downloading…", async () => addCourse(await downloadCourse(found[d.i]))),
-  poulton: (d, b) => busy(b, "Downloading…", async () => {
-    const cs = await findCourses(53.41857, -2.54931, 2000), hit = cs.find((c) => /poulton/i.test(c.name)) || (cs[0]?.away < 0.6 ? cs[0] : null);
-    if (!hit) throw new Error("Poulton Park isn't in the map data. Use “Map one myself” instead.");
-    addCourse(await downloadCourse({ ...hit, name: /poulton/i.test(hit.name) ? hit.name : "Poulton Park" }));
-  }),
+  poulton: () => addCourse(fromText(POULTON_SHAPES, POULTON_MAP)), // built in, so no download
   own: () => openSheet(`<h1>Map a course</h1><p>Do this at the course, or somewhere with its location. You'll place each tee and green on an aerial photo.</p><p><label>Name<br><input id="oname" style="width:100%"></label></p><div class="row"><button data-act="close">Cancel</button><button class="go" data-act="ownhere">Use where I am now</button></div>`),
   ownhere: (d, b) => { const name = $("#oname").value.trim(); if (!name) return toast("Give it a name first."); busy(b, "Finding you…", async () => { const p = await whereAmI(), c = blankCourse(name, p.lat, p.lon); sheet.close(); addCourse(c); openCourse(c.id); }); },
   course: (d) => openCourse(d.id),
