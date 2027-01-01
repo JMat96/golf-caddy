@@ -35,11 +35,27 @@ const plus = (n) => (n > 0 ? "+" + n : n === 0 ? "level" : "−" + -n);
 const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1);
 const LIES = { tee: "Tee", fairway: "Fairway", rough: "Rough", sand: "Bunker", deep: "Thick rough", trees: "Trees" };
 const view = $("#view"), sheet = $("#sheet");
-let tab = "play", toastTimer;
+let tab = history.state?.tab || "play", toastTimer;
 function toast(t) { const el = $("#toast"); el.textContent = t; el.popover = "manual"; if (el.showPopover) { if (el.matches(":popover-open")) el.hidePopover(); el.showPopover(); } /* in front of an open sheet */ el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 3500); }
 const actions = {}; // every button says what it does with data-act="name"
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) actions[b.dataset.act]?.(b.dataset, b); });
-$("#tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } });
+$("#tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) goTab(t); });
+// The phone's back button goes from any tab to Play, then out of the app. So only leaving Play adds a
+// step to the history. Sheets don't need one: Android's back button closes an open <dialog> by itself.
+const TABS = [...document.querySelectorAll("#tabs button")].map((b) => b.dataset.tab);
+function goTab(t) {
+  if (t === "play" && history.state?.tab) return history.back(); // popstate shows Play
+  if (t !== "play") history[history.state?.tab ? "replaceState" : "pushState"]({ tab: t }, "");
+  showTab(t);
+}
+function showTab(t) { const by = TABS.indexOf(t) - TABS.indexOf(tab); tab = t; render(); slide(by, view.children); }
+addEventListener("popstate", (e) => { if (sheet.open) sheet.close(); showTab(e.state?.tab || "play"); });
+// New content glides in from the right (by > 0) or the left (by < 0)
+function slide(by, els) {
+  if (!by || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const el of els) el.animate([{ transform: `translateX(${by > 0 ? 40 : -40}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "cubic-bezier(.2,0,0,1)" });
+}
+const slideHole = (by) => slide(by, view.querySelectorAll(".top div, .map svg, .play > .page")); // the buttons stay put
 function render() {
   document.querySelectorAll("#tabs button").forEach((b) => (b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   play.map?.destroy(); play.map = null;
@@ -214,12 +230,12 @@ function showMarks() {
 Object.assign(actions, {
   more: () => { play.more = !play.more; choose(play.pick || play.advice.best); $("[data-act=more]").focus(); },
   card: () => { const d = db.round.holes.filter((x) => x.on); openSheet(`<div class="row"><h1>Scorecard</h1><button class="fix" data-act="close">Close</button></div><div class="holes" style="margin-top:14px">${d.map((x) => `<button data-act="goto" data-n="${x.n - 1}" class="${x.score >= x.par + 2 ? "dbl" : x.score && x.score < x.par ? "bird" : ""}" aria-label="Hole ${x.n}, ${x.score ? "scored " + x.score : "not played"}"><small>${x.n}</small><b>${x.score || "–"}</b></button>`).join("")}</div>${cardSummary(db.round, d.filter((x) => x.score))}<p class="soft">Tap a hole to go to it.</p>`); },
-  goto: (d) => { db.round.at = +d.n; save("round"); play.stale = false; sheet.close(); drawPlay(); },
+  goto: (d) => { const by = +d.n - db.round.at; db.round.at = +d.n; save("round"); play.stale = false; sheet.close(); drawPlay(); slideHole(by); },
   option: (d) => choose([play.advice.best, ...play.advice.others][d.i]),
   sat: () => { db.set.sat = !db.set.sat; save("set"); $("[data-act=sat]").setAttribute("aria-pressed", db.set.sat); $(".note").textContent = credit(); play.map.setSatellite(db.set.sat); },
   recentre: () => { play.map.fit(); if (play.advice) choose(play.advice.best); },
   plan: () => { play.plan = !play.plan; if (play.plan) toast("Drag the blue dot to plan from anywhere."); locate(!play.plan); if (play.plan) refresh(true); },
-  step: (d) => { const n = db.round.holes.length, r = db.round; for (let i = 0; i < n; i++) { r.at = (r.at + +d.by + n) % n; if (r.holes[r.at].on) break; } save("round"); drawPlay(); },
+  step: (d) => { const n = db.round.holes.length, r = db.round; for (let i = 0; i < n; i++) { r.at = (r.at + +d.by + n) % n; if (r.holes[r.at].on) break; } save("round"); drawPlay(); slideHole(+d.by); },
   log: () => {
     const h = hole(), k = card(), o = course().origin, here = C.toLatLon(play.ball, o), sim = !play.live;
     if (play.onGreen) { if (!sim) { k.end = here; save("round"); } navigator.vibrate?.(30); toast(sim ? "Now finish the hole." : "Marked. Finish the hole when you've putted out."); drawLast(); return; }
@@ -250,7 +266,7 @@ Object.assign(actions, {
     const n = db.round.holes.filter((x) => x.score).length;
     openSheet(`<h1>End this round?</h1><p>${n ? `${n} hole${n > 1 ? "s" : ""} scored. It'll move to Rounds.` : "No holes scored, so there's nothing to save."}</p><div class="row">${n ? `<button class="go" data-act="saveround">Save round</button>` : ""}<button class="danger" data-act="binround">Delete it</button></div><p><button data-act="close" style="width:100%">Keep playing</button></p>`);
   },
-  saveround: () => { const r = db.round; r.holes = r.holes.filter((x) => x.score); db.rounds.unshift(r); if (!save("rounds")) { db.rounds.shift(); return; } sortRounds(); db.round = null; save("round"); stopGps(); lock?.release?.(); sheet.close(); tab = "rounds"; render(); openRound(db.rounds.indexOf(r)); },
+  saveround: () => { const r = db.round; r.holes = r.holes.filter((x) => x.score); db.rounds.unshift(r); if (!save("rounds")) { db.rounds.shift(); return; } sortRounds(); db.round = null; save("round"); stopGps(); lock?.release?.(); sheet.close(); goTab("rounds"); openRound(db.rounds.indexOf(r)); },
   binround: () => { db.round = null; save("round"); stopGps(); lock?.release?.(); sheet.close(); render(); },
   close: () => sheet.close(),
 });
@@ -528,6 +544,8 @@ function openCourse(id) {
   if (t) $("#tname").onchange = (e) => { t.name = e.target.value.trim() || t.name; save("courses"); };
   $("#corr").onchange = (e) => { c.corridor = Math.max(15, +e.target.value || 35); save("courses"); };
 }
+// Back from placing a tee or green returns to the course, like its Done button
+sheet.addEventListener("cancel", (e) => { const b = e.target === sheet && $("[data-act=backcourse]", sheet); if (b) { e.preventDefault(); b.click(); } });
 sheet.addEventListener("close", () => { ed = null; setup?.map.destroy(); setup = null; if (tab === "play") { if (play.stale && play.map) { play.stale = false; refresh(true); } else if (!play.map || !db.round) render(); } });
 
 // ---------- Placing a tee and green by hand ----------

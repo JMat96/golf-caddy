@@ -5,7 +5,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;height:100dvh;color:var(--ink);background:#fff;font:16px/1.45 system-ui,Roboto,sans-serif;overscroll-behavior:none}
-main{flex:1;overflow-y:auto}
+main{flex:1;overflow:hidden auto}
 h1,h2,h3,.num{font-family:Barlow,"Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
 h1{font-size:34px}h2{font-size:26px;margin:28px 0 10px}h3{font-size:21px}p{margin:8px 0}
 small,.soft{color:var(--soft);font-size:14px}
@@ -46,6 +46,10 @@ table{width:100%;border-collapse:collapse}th{font-size:13px;font-weight:600;colo
 .act{padding:0 12px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .lbl{font:700 15px Barlow,sans-serif;fill:#fff;paint-order:stroke;stroke:#10201a;stroke-width:4px;text-anchor:middle}
 dialog{border:0;border-radius:16px 16px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:640px;max-height:92dvh;margin:auto auto 0;color:var(--ink);overflow-y:auto}dialog::backdrop{background:#0008}
+/* sheets rise from the bottom and drop away again */
+dialog{transform:translateY(100%);transition:transform .22s cubic-bezier(.2,0,0,1),overlay .22s allow-discrete,display .22s allow-discrete}dialog[open]{transform:none}dialog:not([open]){pointer-events:none}
+dialog::backdrop{opacity:0;transition:opacity .22s,overlay .22s allow-discrete,display .22s allow-discrete}dialog[open]::backdrop{opacity:1}
+@starting-style{dialog[open]{transform:translateY(100%)}dialog[open]::backdrop{opacity:0}}
 .count{display:grid;grid-template-columns:1fr 52px 56px 52px;align-items:center;gap:6px;margin:10px 0}.count .num{font-size:34px;text-align:center}.count button{padding:0;font-size:24px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.chips button{font-size:15px;font-weight:500}
 .shot{display:grid;grid-template-columns:56px 1fr 1fr 44px 40px;gap:6px;margin:6px 0;align-items:center}.shot select{padding:0 4px;font-size:14px}.shot button{padding:0}
@@ -54,7 +58,7 @@ dialog{border:0;border-radius:16px 16px 0 0;padding:18px 16px calc(20px + env(sa
 svg.chart{width:100%;height:190px;display:block}.chart text{font:13px system-ui,Roboto,sans-serif;fill:var(--soft)}
 #toast{position:fixed;right:auto;bottom:auto;margin:0;border:0;left:50%;top:calc(10px + env(safe-area-inset-top));z-index:9;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;width:max-content;max-width:88vw;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
 #toast:empty{display:none}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(prefers-reduced-motion:reduce){*,::backdrop{transition:none!important}}
 @media(max-height:640px){.yards>.num{font-size:42px}.card h2{font-size:23px}}
 
 .rate{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}.rate input{width:100%}
