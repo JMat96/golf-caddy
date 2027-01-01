@@ -46,6 +46,10 @@ const rd = { winter: false, holes: Array.from({ length: 30 }, () => ({ shots: [s
 near(seven.bias, (10 * 1 + 30 * 12) / 40, 0.05, "learns the miss"); near(seven.carry, (10 * 158 + 30 * (Math.hypot(12, 170) - 5)) / 40, 0.05, "learns the carry"); assert(L.duffs < 0.05);
 assert.equal(c.results([{ holes: [{ shots: [shot({ sim: true })], end: mk(0, 9) }] }]).length, 0, "ignores planned shots");
 assert.equal(c.learn(c.DEFAULT_BAG, []).clubs[0].carry, 226, "no shots, no change");
+// the same 7-iron hit into the wind, downwind and across it should teach the same still-air numbers
+const windy = (wind, x, y) => c.learn(c.DEFAULT_BAG, c.results([{ winter: false, holes: Array.from({ length: 30 }, () => ({ shots: [shot({ wind: { temp: 20, ...wind } })], end: mk(x, y) })) }])).clubs.find((b) => b.name === "7-iron");
+near(windy({ mph: 15, from: 0 }, 0, 158 * 0.85 + 5).carry, 158, 0.1, "a headwind isn't learned as a short carry"); near(windy({ mph: 15, from: 180 }, 0, 158 * 1.075 + 5).carry, 158, 0.1, "nor a tailwind as a long one");
+near(windy({ mph: 10, from: 270 }, 1 + 158 * 0.075, 163).bias, 1, 0.1, "nor a crosswind as a miss");
 // ---- temperature ----
 near(226 * (1 - c.conditionsFactor(20 - 10 / 1.8, false)), 2.3, 0.3, "driver loses 2 to 2.5 yards per 10F"); near(124 * (1 - c.conditionsFactor(20 - 10 / 1.8, false)), 1.3, 0.1, "wedge loses 1.3 yards per 10F");
 near(c.conditionsFactor(undefined, true), 0.953, 0.001, "winter with no forecast is still about 5%"); assert.equal(c.conditionsFactor(null, false), 1);

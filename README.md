@@ -34,7 +34,7 @@ For each club it tries nine aim lines and plays 160 shots along each, using that
 
 ## How it learns
 
-`learn()` in `core.js` blends the Bag numbers with tagged shots from finished rounds. The Bag numbers count as 10 shots, so real results lead after about 10 with a club. Shots logged while planning, not from GPS, are never used.
+`learn()` in `core.js` blends the Bag numbers with tagged shots from finished rounds. The Bag numbers count as 10 shots, so real results lead after about 10 with a club. Shots logged while planning, not from GPS, are never used. Wind and temperature are taken out of each shot first, so a round in a gale doesn't shorten your clubs.
 
 ## What's a guess
 

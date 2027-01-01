@@ -81,6 +81,7 @@ export function windOn(wind, from, to) {
   const along = w[0] * f[0] + w[1] * f[1], across = w[0] * f[1] - w[1] * f[0]; // across: + blows to the right
   return { along, across, length: Math.max(0.6, 1 + along * (along < 0 ? 0.01 : 0.005)) };
 }
+const DRIFT = 0.0075; // yards sideways, per yard of carry, per mph of crosswind
 // Bunkers and water on the way: how far to reach each one, and how far to carry it
 export function hazardsAhead(course, hole, from) {
   const to = pin(hole), max = dist(from, to) + 12, start = beside(hole.line, from).along, out = [];
@@ -203,7 +204,7 @@ export function caddy({ course, hole, from, lie, bag, hcp, winter, wind, temp, p
         // From the trees, about 45% of full shots clip a branch and go nowhere (a guess)
         const clip = lie === "trees" && i % 20 < (c.punch ? 2 : 9);
         const sd = c.pitch ? 0.09 : 0.055, power = clip ? 0.2 : (i < badOnes ? k.duff : 0) || 1 + sd * (k.len - k.short) + (atPin ? sd * 0.4 : 0);
-        const bad = i < badOnes, carry = c.eff * ease * power, wide = c.bias + k.side * c.spread * (bad ? 0.4 : 1) + push.across * carry * 0.0075;
+        const bad = i < badOnes, carry = c.eff * ease * power, wide = c.bias + k.side * c.spread * (bad ? 0.4 : 1) + push.across * carry * DRIFT;
         const land = [from[0] + fwd[0] * carry + right[0] * wide, from[1] + fwd[1] * carry + right[1] * wide], roll = rollFor(c.carry, winter) * (bad ? 0.3 : ease);
         const end = [land[0] + fwd[0] * roll, land[1] + fwd[1] * roll];
         let l = clip ? "trees" : lieAt(course, hole, land);
@@ -256,19 +257,20 @@ export function results(rounds) {
     const n = h.shots[i + 1], end = n ? !n.sim && n.pos : h.end;
     if (!s.club || !s.pos || !end || s.sim || s.pen) return;
     const e = toXY(end.lat, end.lon, s.pos), length = Math.hypot(...e); if (length > 400) return;
-    let side = null;
-    if (s.aim) { const a = toXY(s.aim.lat, s.aim.lon, s.pos), d = Math.hypot(...a) || 1; side = (e[0] * a[1] - e[1] * a[0]) / d; } // + is right of where he aimed
-    out.push({ club: s.club, lie: s.lie, length, side, full: s.full, strike: s.strike || null, winter: r.winter, temp: s.wind?.temp });
+    let side = null, to = e;
+    if (s.aim) { const a = to = toXY(s.aim.lat, s.aim.lon, s.pos), d = Math.hypot(...a) || 1; side = (e[0] * a[1] - e[1] * a[0]) / d; } // + is right of where he aimed
+    out.push({ club: s.club, lie: s.lie, length, side, full: s.full, strike: s.strike || null, winter: r.winter, temp: s.wind?.temp, push: windOn(s.wind, [0, 0], to) });
   });
   return out;
 }
 // Blends the typed-in numbers with real shots. The typed-in ones count as 10 shots, so
 // a club needs about 10 tagged shots before your own results lead.
+// Wind and temperature are taken back out first, because caddy() adds the day's weather itself.
 const PRIOR = 10;
 export function learn(bag, shots) {
   const clubs = bag.map((b) => {
-    const mine = shots.filter((s) => s.club === b.name), sides = mine.filter((s) => s.side != null && s.length > 50 && s.strike !== "Shank").map((s) => s.side);
-    const lens = mine.filter((s) => s.full && ["tee", "fairway"].includes(s.lie) && !BAD_STRIKES.includes(s.strike)).map((s) => (s.length - rollFor(b.carry, s.winter)) / conditionsFactor(s.temp, s.winter));
+    const mine = shots.filter((s) => s.club === b.name), sides = mine.filter((s) => s.side != null && s.length > 50 && s.strike !== "Shank").map((s) => s.side - s.push.across * DRIFT * Math.max(0, s.length - rollFor(b.carry, s.winter)));
+    const lens = mine.filter((s) => s.full && ["tee", "fairway"].includes(s.lie) && !BAD_STRIKES.includes(s.strike)).map((s) => (s.length - rollFor(b.carry, s.winter)) / (conditionsFactor(s.temp, s.winter) * s.push.length));
     const add = (a) => a.reduce((x, y) => x + y, 0), bias = (PRIOR * b.bias + add(sides)) / (PRIOR + sides.length);
     return { ...b, carry: (PRIOR * b.carry + add(lens)) / (PRIOR + lens.length), bias, spread: Math.sqrt((PRIOR * b.spread ** 2 + add(sides.map((x) => (x - bias) ** 2))) / (PRIOR + sides.length)), n: mine.length };
   });

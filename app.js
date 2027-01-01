@@ -58,7 +58,7 @@ function slide(by, els) {
 const slideHole = (by) => slide(by, view.querySelectorAll(".top div, .map svg, .play > .page")); // the buttons stay put
 function render() {
   document.querySelectorAll("#tabs button").forEach((b) => (b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-  play.map?.destroy(); play.map = null;
+  play.map?.destroy(); play.map = null; shutPanel();
   ({ play: drawPlay, rounds: drawRounds, stats: drawStats, bag: drawBag, courses: drawCourses })[tab]();
   view.scrollTop = 0;
 }
@@ -100,24 +100,28 @@ const shotsText = (h) => { const n = C.shotsOn(h.si, db.round.tee?.gets); return
 function drawPlay() {
   if (db.round && !course()) { db.round = null; save("round"); }
   if (!db.round) return drawStart();
+  shutPanel();
   const h = hole(), done = db.round.holes.filter((x) => x.score), total = done.reduce((s, x) => s + x.score - x.par, 0), k = card();
   view.innerHTML = `<div class="play"><header class="top">
     <button data-act="card" aria-label="Score so far">${done.length ? `<b class="num">${(total > 0 ? "+" : "") + (total || "E")}</b>` : "Card"}</button>
-    <button data-act="step" data-by="-1" aria-label="Previous hole">‹</button><div><h1>Hole ${h.n}</h1><small>Par ${k.par}${h.yards ? `, ${h.yards} yds` : ""}${h.si ? `, SI ${h.si}` : ""}${shotsText(h)}</small></div><button data-act="step" data-by="1" aria-label="Next hole">›</button>
-    <button data-act="endround">End</button></header>
+    <button data-act="step" data-by="-1" aria-label="Previous hole">‹</button><div><h1>Hole ${h.n}</h1><small>Par ${k.par}${h.yards ? `, ${h.yards} yds` : ""}${shotsText(h)}</small></div><button data-act="step" data-by="1" aria-label="Next hole">›</button></header>
     ${h.line ? `<div class="map"><svg aria-label="Map of hole ${h.n}"></svg>
       <div class="yards"><span>Back <b class="num" id="yb"></b></span><b class="num" id="ym"></b><span>Front <b class="num" id="yf"></b></span><small id="src"></small></div>
-      <div class="over">${isDemo() ? "" : `<button data-act="sat" aria-pressed="${db.set.sat}">Photo</button>`}<button data-act="plan" id="plan"></button><button data-act="recentre">Reset</button></div><div class="note">${credit()}</div></div>
-    <div id="last"></div><div class="card" id="caddy"></div>
-    <button class="cond" data-act="wind" id="windb"></button>` : `<div class="page" style="flex:1"><h2>This hole isn't on the map yet</h2><p>Place the tee and green on the aerial photo, and you'll get yardages and club advice.</p><button class="go" data-act="setup" data-n="${db.round.at}" data-id="${esc(db.round.courseId)}">Place tee and green</button></div>`}
-    <div class="act">${h.line ? `<select id="lie" aria-label="Lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><select id="club" aria-label="Club">${db.bag.map((b) => `<option>${esc(b.name)}</option>`).join("")}</select>
-      <button class="go" data-act="log" id="log"></button>` : "<span></span>"}<button data-act="finish">${k.score ? `Scored ${k.score}, edit` : "Finish hole"}</button></div></div>`;
+      <div class="note">${credit()}</div></div>
+    <div id="last"></div>
+    <div class="panel"><button class="grab" id="caddy" data-act="more" aria-expanded="false" aria-controls="more"></button>
+      <div id="more" hidden><div id="detail"></div>
+        <div class="pair"><label>Club<select id="club">${comp() ? `<option value="">Pick a club</option>` : ""}${db.bag.map((b) => `<option>${esc(b.name)}</option>`).join("")}</select></label><label>Lie<select id="lie">${Object.entries(LIES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label></div>
+        <div class="tools">${isDemo() ? "" : `<button data-act="sat" aria-pressed="${db.set.sat}">Photo</button>`}<button data-act="plan" id="plan"></button><button data-act="recentre">Reset map</button></div>
+        <div id="tagged"></div><button class="cond" data-act="wind" id="windb"></button></div></div>` : `<div class="page" style="flex:1"><h2>This hole isn't on the map yet</h2><p>Place the tee and green on the aerial photo, and you'll get yardages and club advice.</p><button class="go" data-act="setup" data-n="${db.round.at}" data-id="${esc(db.round.courseId)}">Place tee and green</button></div>`}
+    <div class="act">${h.line ? `<button class="go" data-act="log" id="log"></button>` : "<span></span>"}<button data-act="finish">${k.score ? `Scored ${k.score}, edit` : "Finish hole"}</button></div></div>`;
   if (!h.line) return;
   Object.assign(play, { ball: null, target: null, advice: null, pick: null, plan: false, lieSet: false, clubSet: null, fitAt: null });
   play.map = new HoleMap($(".map svg"), { onTarget: (p) => { play.target = p; play.aimed = true; play.pick = null; showMarks(); }, onBall: (p) => { play.ball = p; play.lieSet = false; refresh(true); } });
   play.map.sat = photoOn(); play.map.show(course(), h);
   $("#lie").onchange = (e) => { play.lie = e.target.value; play.lieSet = true; refresh(true); };
-  $("#club").onchange = (e) => { play.clubSet = e.target.value; const o = play.advice && [play.advice.best, ...play.advice.others].find((x) => x.club === play.clubSet); if (o) choose(o); };
+  $("#club").onchange = (e) => { play.clubSet = e.target.value; const o = play.advice && [play.advice.best, ...play.advice.others].find((x) => x.club === play.clubSet); if (o) choose(o); logLabel(); };
+  swipePanel($("#caddy"));
   play.pinAt = "middle"; windLabel(); drawLast();
   play.learned = C.learn(db.bag, C.results(db.rounds)); // finished rounds only, so advice doesn't wander mid-round
   startGps(); keepAwake(); locate(true);
@@ -143,12 +147,12 @@ function windLabel() {
 // What each club carries today, allowing for temperature and winter but not wind
 const carriesToday = (clubs, temp, winter) => clubs.map((b) => ({ name: b.name, normal: Math.round(b.carry), today: Math.round(b.carry * C.conditionsFactor(temp, winter)) }));
 const STRIKES = ["Good", "Fat", "Thin", "Shank"];
-// The strip for tagging the shot you've just hit
+// The strip for tagging the shot you've just hit. Once tagged, it moves into the panel.
 function drawLast() {
   const el = $("#last"), k = card(), s = k.shots.at(-1); if (!el) return;
-  if (!s) { el.innerHTML = ""; return; }
+  el.innerHTML = $("#tagged").innerHTML = ""; if (!s) return;
   const name = `Shot ${k.shots.length}, ${esc(s.club || "no club")}`;
-  if (s.strike && !play.retag) { el.innerHTML = `<div class="last done"><span>${k.end ? "Ball marked. " : ""}${name}: <b>${s.strike}${s.pen ? ", +1 penalty" : ""}</b></span><button data-act="retag">Change</button></div>`; return; }
+  if (s.strike && !play.retag) { $("#tagged").innerHTML = `<div class="last done"><span>${k.end ? "Ball marked. " : ""}${name}: <b>${s.strike}${s.pen ? ", +1 penalty" : ""}</b></span><button data-act="retag">Change</button></div>`; return; }
   el.innerHTML = `<div class="last"><span>${k.end ? "Ball marked. " : ""}How was it? ${name}</span><div class="tags">${STRIKES.map((x) => `<button data-act="strike" data-v="${x}" aria-pressed="${s.strike === x}">${x}</button>`).join("")}<button data-act="pen" aria-pressed="${!!s.pen}">+1 pen</button><button data-act="undo">Undo</button></div></div>`;
 }
 function locate(force) {
@@ -168,25 +172,43 @@ function locate(force) {
 function onGps() { if (tab === "play" && play.map && !play.plan && !sheet.open) { const was = play.live; locate(false); if (play.live && !was) refresh(true); } else if (tab === "play" && play.map) status(); }
 function status() {
   const el = $("#src"); if (!el) return;
-  el.textContent = play.live ? `GPS ±${Math.max(1, Math.round(gps.acc))} yds` : play.plan ? "From blue dot" : gps.error ? `From tee. ${gps.error}` : gps.pos ? "From the tee" : "Finding GPS";
-  const p = $("#plan"); p.textContent = play.plan ? "Use GPS" : "Plan"; p.setAttribute("aria-pressed", play.plan);
+  el.textContent = play.live ? `GPS ±${Math.max(1, Math.round(gps.acc))} yds` : play.plan ? "Planning" : gps.error ? "From tee, no GPS" : gps.pos ? "From the tee" : "Finding GPS";
+  const p = $("#plan"); p.textContent = play.plan ? "Use GPS" : "Plan ahead"; p.setAttribute("aria-pressed", play.plan);
 }
+// The button names the club it will log. In competition mode that's blank until he picks one, so it's never a hint.
+function logLabel() { const c = $("#club").value; $("#log").textContent = play.onGreen ? "Mark ball" : c ? `Log ${c}` : "Log shot"; }
+
+// ---------- The pull-up panel: one line until you press or swipe it up ----------
+let panelBack; // lets the phone's back button close the panel
+function shutPanel() { play.open = false; panelBack?.destroy(); panelBack = null; }
+function openPanel(on) {
+  shutPanel(); play.open = on;
+  if (on && window.CloseWatcher) { panelBack = new CloseWatcher(); panelBack.onclose = () => openPanel(false); }
+  $("#more").hidden = !on; $("#caddy").setAttribute("aria-expanded", on); showMarks();
+  if (on && !matchMedia("(prefers-reduced-motion: reduce)").matches) $(".panel").animate([{ transform: "translateY(80px)" }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,0,0,1)" });
+}
+function swipePanel(el) {
+  let y = 0;
+  el.onpointerdown = (e) => { y = e.clientY; play.swiped = false; el.setPointerCapture(e.pointerId); };
+  el.onpointerup = (e) => { const up = y - e.clientY; if (Math.abs(up) > 24) { play.swiped = true; if (up > 0 !== !!play.open) openPanel(up > 0); } };
+}
+function say(line, detail, small = "") { $("#caddy").innerHTML = `<span><b>${line}</b>${small && `<small>${small}</small>`}</span><i aria-hidden="true"></i>`; $("#detail").innerHTML = detail; }
 function refresh(think) {
   const h = hole(), y = C.yardages(play.ball, h), round = (n) => Math.max(0, Math.round(n));
   $("#yf").textContent = round(y.front); $("#ym").textContent = round(y.middle); $("#yb").textContent = round(y.back); status();
   if (!play.lieSet) { const l = C.lieAt(course(), h, play.ball); play.lie = !card().shots.length && C.dist(play.ball, teeSpot(h)) < 30 ? "tee" : LIES[l] ? l : l === "green" ? "fairway" : "rough"; }
-  $("#lie").value = play.lie; play.onGreen = C.lieAt(course(), h, play.ball) === "green"; $("#log").textContent = play.onGreen ? "Mark ball" : `Log shot ${card().shots.length + 1}`;
+  $("#lie").value = play.lie; play.onGreen = C.lieAt(course(), h, play.ball) === "green"; logLabel();
   play.map.setMarks({ canMoveBall: !play.live });
   if (!think) return showMarks();
   if (!play.fitAt || C.dist(play.fitAt, play.ball) > 30) { play.fitAt = play.ball; play.map.marks.ball = play.ball; play.map.fit(); } // zoom in as you get closer
   play.target = null; play.aimed = false; play.hazards = []; play.advice = null; play.pick = null; showMarks();
   if (comp()) return drawFacts();
-  $("#caddy").innerHTML = `<h2>Working it out…</h2>`; clearTimeout(play.timer);
+  say("Working it out…", ""); clearTimeout(play.timer);
   play.timer = setTimeout(() => {
-    if (play.onGreen) { $("#caddy").innerHTML = "<h2>On the green</h2><p>Mark your ball so the app learns from your approach, then finish the hole when you've putted out.</p>"; return; }
+    if (play.onGreen) { say("On the green", "<p>Mark your ball so the app learns from your approach, then finish the hole when you've putted out.</p>"); return; }
     play.hazards = C.hazardsAhead(course(), h, play.ball).slice(0, 4);
     play.advice = C.caddy({ course: course(), hole: h, from: play.ball, lie: play.lie, bag: play.learned.clubs, duffs: play.learned.duffs, hcp: db.set.hcp, winter: db.round.winter ?? db.set.winter, wind: db.round.wind, temp: db.round.wind?.temp, pinAt: play.pinAt, style: db.set.style || "normal" });
-    if (play.advice) { play.clubSet = null; choose(play.advice.best); }
+    if (play.advice) { play.clubSet = null; choose(play.advice.best); } else say("No suggestion from here", "");
   }, 40);
 }
 const pct = (x) => Math.round(x * 100) + "%";
@@ -201,7 +223,7 @@ const hazardLine = () => (play.hazards?.length ? `<p class="haz">${play.hazards.
 function drawFacts() {
   play.hazards = C.hazardsAhead(course(), hole(), play.ball).slice(0, 4); const p = card().plan;
   showMarks();
-  $("#caddy").innerHTML = `${p ? `<div class="head"><h2>${esc(p.club)}, <span>${esc(p.aim)}</span></h2></div><p class="soft">Your tee shot plan, made before the round</p>` : "<h2>Distances only</h2>"}${hazardLine() || "<p>No mapped hazards ahead.</p>"}<p class="soft">Tap the map to measure to any point.</p>`;
+  say(p ? `${esc(p.club)}, <span>${esc(p.aim)}</span>` : "Distances only", `${hazardLine() || "<p>No mapped hazards ahead.</p>"}<p class="soft">Tap the map to measure to any point.</p>`, p ? "Your tee shot plan, made before the round" : "");
 }
 // One plain reason, comparing with the longest other club when it's riskier
 function why(o, best, others) {
@@ -216,33 +238,33 @@ function why(o, best, others) {
 }
 function choose(o) {
   play.pick = o; play.target = o.aim; play.aimed = true; const { best, others } = play.advice, list = [best, ...others];
-  $("#caddy").innerHTML = `<div class="head"><h2>${esc(o.club)}, <span>${aimText(o)}</span></h2><button data-act="more" aria-expanded="${!!play.more}">${play.more ? "Less" : "Why?"}</button></div>
+  say(`${esc(o.club)}, <span>${aimText(o)}</span>`, `<div class="opts">${list.map((x, i) => `<button data-act="option" data-i="${i}" aria-pressed="${x === o}">${esc(x.club)}<small>${pct(x.trouble)} risk</small></button>`).join("")}</div>
     <p class="stats"><span><b>${pct(o.good)}</b> ${o.atPin ? "green" : "fairway"}</span><span><b>${pct(o.trouble)}</b> trouble</span>${o.atPin ? "" : `<span><b>${Math.round(o.left)}</b> left</span>`}</p>
-    ${play.more ? `<p>${riskText(o) ? `Misses: ${riskText(o)}.` : "Hardly any trouble."}${why(o, best, others)}</p>${hazardLine()}` : ""}
-    <div class="opts">${list.map((x, i) => `<button data-act="option" data-i="${i}" aria-pressed="${x === o}">${esc(x.club)}<small>${pct(x.trouble)} risk</small></button>`).join("")}</div>`;
+    <p>${riskText(o) ? `Misses: ${riskText(o)}.` : "Hardly any trouble."}${why(o, best, others)}</p>${hazardLine()}`);
   const club = o.club.replace(" pitch", ""), sel = $("#club"); if (db.bag.some((b) => b.name === club)) sel.value = club; else if (o.club === "Punch out") sel.value = db.bag.find((b) => b.name === "7-iron")?.name || sel.value;
-  showMarks();
+  logLabel(); showMarks();
 }
 function showMarks() {
   if (!play.map) return;
-  play.map.setMarks({ ball: play.ball, target: play.target, ends: play.pick?.ends.filter((_, i) => i % 3 === 0), hazards: play.hazards, shots: card().shots.filter((s) => s.pos).map((s) => C.toXY(s.pos.lat, s.pos.lon, course().origin)) });
+  play.map.setMarks({ ball: play.ball, target: play.target, ends: play.open ? play.pick?.ends.filter((_, i) => i % 3 === 0) : null, hazards: play.open ? play.hazards : [], shots: card().shots.filter((s) => s.pos).map((s) => C.toXY(s.pos.lat, s.pos.lon, course().origin)) });
 }
 Object.assign(actions, {
-  more: () => { play.more = !play.more; choose(play.pick || play.advice.best); $("[data-act=more]").focus(); },
-  card: () => { const d = db.round.holes.filter((x) => x.on); openSheet(`<div class="row"><h1>Scorecard</h1><button class="fix" data-act="close">Close</button></div><div class="holes" style="margin-top:14px">${d.map((x) => `<button data-act="goto" data-n="${x.n - 1}" class="${x.score >= x.par + 2 ? "dbl" : x.score && x.score < x.par ? "bird" : ""}" aria-label="Hole ${x.n}, ${x.score ? "scored " + x.score : "not played"}"><small>${x.n}</small><b>${x.score || "–"}</b></button>`).join("")}</div>${cardSummary(db.round, d.filter((x) => x.score))}<p class="soft">Tap a hole to go to it.</p>`); },
+  more: () => { if (play.swiped) play.swiped = false; else openPanel(!play.open); },
+  card: () => { const d = db.round.holes.filter((x) => x.on); openSheet(`<div class="row"><h1>Scorecard</h1><button class="fix" data-act="close">Close</button></div><div class="holes" style="margin-top:14px">${d.map((x) => `<button data-act="goto" data-n="${x.n - 1}" class="${x.score >= x.par + 2 ? "dbl" : x.score && x.score < x.par ? "bird" : ""}" aria-label="Hole ${x.n}, ${x.score ? "scored " + x.score : "not played"}"><small>${x.n}</small><b>${x.score || "–"}</b></button>`).join("")}</div>${cardSummary(db.round, d.filter((x) => x.score))}<p class="soft">Tap a hole to go to it.</p><p><button data-act="endround" style="width:100%">End round</button></p>`); },
   goto: (d) => { const by = +d.n - db.round.at; db.round.at = +d.n; save("round"); play.stale = false; sheet.close(); drawPlay(); slideHole(by); },
   option: (d) => choose([play.advice.best, ...play.advice.others][d.i]),
   sat: () => { db.set.sat = !db.set.sat; save("set"); $("[data-act=sat]").setAttribute("aria-pressed", db.set.sat); $(".note").textContent = credit(); play.map.setSatellite(db.set.sat); },
   recentre: () => { play.map.fit(); if (play.advice) choose(play.advice.best); },
-  plan: () => { play.plan = !play.plan; if (play.plan) toast("Drag the blue dot to plan from anywhere."); locate(!play.plan); if (play.plan) refresh(true); },
+  plan: () => { play.plan = !play.plan; if (play.plan) { openPanel(false); toast("Drag the blue dot to plan from anywhere."); } locate(!play.plan); if (play.plan) refresh(true); },
   step: (d) => { const n = db.round.holes.length, r = db.round; for (let i = 0; i < n; i++) { r.at = (r.at + +d.by + n) % n; if (r.holes[r.at].on) break; } save("round"); drawPlay(); slideHole(+d.by); },
   log: () => {
     const h = hole(), k = card(), o = course().origin, here = C.toLatLon(play.ball, o), sim = !play.live;
     if (play.onGreen) { if (!sim) { k.end = here; save("round"); } navigator.vibrate?.(30); toast(sim ? "Now finish the hole." : "Marked. Finish the hole when you've putted out."); drawLast(); return; }
+    if (!$("#club").value) { openPanel(true); toast("Pick the club you hit, then log it."); return; }
     const first = !k.shots.length && play.lie === "tee", d = first && h.yards ? h.yards : C.dist(play.ball, C.pin(h)), club = $("#club").value, mine = play.learned.clubs.find((b) => b.name === club), best = play.advice?.best;
     // sim marks shots logged from a planned spot rather than real GPS, so the app never learns from them
     k.shots.push({ d: Math.round(d), lie: play.lie, club, pen: 0, strike: null, sim, full: C.dist(play.ball, C.pin(h)) > mine.carry * 0.93, wind: db.round.wind, advised: best?.club ?? null, expected: best ? +best.cost.toFixed(2) : null, pos: here, aim: play.aimed && play.target ? C.toLatLon(play.target, o) : null }); save("round");
-    navigator.vibrate?.(30); play.lieSet = false; play.retag = false;
+    navigator.vibrate?.(30); play.lieSet = false; play.retag = false; if (play.open) openPanel(false); if (comp()) $("#club").value = "";
     if (sim && (play.pick || play.target)) { play.plan = true; play.ball = play.pick?.middle || play.target; } // when planning, jump to where that shot usually ends up
     drawLast(); refresh(sim);
   },
@@ -261,7 +283,7 @@ Object.assign(actions, {
   setstyle: (d) => { db.set.style = d.v; save("set"); play.stale = true; windLabel(); actions.wind(); },
   wfrom: (d) => { setWind({ ...typedWeather(), from: +d.v }); actions.wind(); },
   getwind: (d, b) => busy(b, "Checking…", async () => { setWind(await forecast(course())); actions.wind(); }),
-  finish: () => editHole(db.round, db.round.at, () => { save("round"); if (db.round.holes.filter((x) => x.on).every((x) => x.score)) { drawPlay(); toast("That's every hole. End the round to save it."); } else actions.step({ by: 1 }); }),
+  finish: () => editHole(db.round, db.round.at, () => { save("round"); if (db.round.holes.filter((x) => x.on).every((x) => x.score)) { drawPlay(); toast("That's every hole. Tap your score, top left, to end the round."); } else actions.step({ by: 1 }); }),
   endround: () => {
     const n = db.round.holes.filter((x) => x.score).length;
     openSheet(`<h1>End this round?</h1><p>${n ? `${n} hole${n > 1 ? "s" : ""} scored. It'll move to Rounds.` : "No holes scored, so there's nothing to save."}</p><div class="row">${n ? `<button class="go" data-act="saveround">Save round</button>` : ""}<button class="danger" data-act="binround">Delete it</button></div><p><button data-act="close" style="width:100%">Keep playing</button></p>`);
